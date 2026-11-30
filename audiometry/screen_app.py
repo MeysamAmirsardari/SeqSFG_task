@@ -45,6 +45,9 @@ INSTRUCTIONS = (
     "If you have ringing in your ears, try to ignore it and respond only to the tones; tell us if "
     "you cannot tell them apart. Please sit quietly. Tell us at any time if anything is "
     "uncomfortable.")
+INSTRUCTIONS_SCREEN = INSTRUCTIONS.replace(
+    "I am going to test your hearing by measuring the quietest sounds that you can hear.",
+    "I am going to check your hearing with some quiet tones.")
 # BSA 2018 6.1 (with "button" made "SPACE bar"), its tinnitus instruction, and ASHA 2005's "each
 # ear is to be tested separately with tones of different pitches".
 READ_ALOUD = "Experimenter: read this aloud, ask whether it is clear, then press Enter"
@@ -70,6 +73,7 @@ class Context:
     seed: int
     log: Callable[[dict], None]              # appends one event to events.jsonl
     save: Callable[[dict], None]             # rewrites screen.json
+    mode: str = "threshold"                  # threshold (BSA search) | fixed (screen at one level)
 
 
 class Canvas(QtWidgets.QWidget):
@@ -135,7 +139,8 @@ class Screening(QtCore.QObject):
         self.win, self.engine, self.ctx, self.on_exit = win, engine, ctx, on_exit
         self.read_volume = volume_reader
         self.rng = np.random.default_rng(ctx.seed)
-        self.plan = P.ScreenPlan(ctx.first_ear)
+        self.plan = P.FixedLevelPlan(ctx.first_ear) if ctx.mode == "fixed" else P.ScreenPlan(ctx.first_ear)
+        self.instructions = INSTRUCTIONS_SCREEN if ctx.mode == "fixed" else INSTRUCTIONS
         self.test: Optional[P.Test] = None
         self.search: Optional[P.ThresholdSearch] = None
         self.pres: Optional[dict] = None
@@ -203,7 +208,7 @@ class Screening(QtCore.QObject):
     def start(self) -> None:
         self.guard.start(GUARD_TICK_MS)
         self._event("start", first_ear=self.ctx.first_ear, seed=self.ctx.seed)
-        self._message("Hearing check", INSTRUCTIONS, READ_ALOUD, self._next_test)
+        self._message("Hearing check", self.instructions, READ_ALOUD, self._next_test)
 
     def _message(self, title, body, footer, then, style="text") -> None:
         self.state, self.after_message = "message", then
@@ -238,7 +243,7 @@ class Screening(QtCore.QObject):
                 if nxt is not None and nxt.familiarise:
                     self.familiarised, self.fam_tries = False, 0
                 self.false_since_instruct = 0
-                self._message("Once more", INSTRUCTIONS, READ_ALOUD, self._next_test)
+                self._message("Once more", self.instructions, READ_ALOUD, self._next_test)
                 return
             if ev == "other_ear":
                 self._message("The other ear", "The same again, now in the other ear.",
@@ -392,7 +397,7 @@ class Screening(QtCore.QObject):
                 self._event("familiarisation", ok=False, tries=self.fam_tries, **base)
                 if self.fam_tries >= S.FAMILIARISATION_TRIES:
                     self.fam_tries = 0
-                    self._message("Once more", INSTRUCTIONS, READ_ALOUD, self._resume_run)
+                    self._message("Once more", self.instructions, READ_ALOUD, self._resume_run)
                     return
                 self._schedule()
                 return
@@ -414,7 +419,7 @@ class Screening(QtCore.QObject):
     def _reinstruct_now(self) -> None:
         self.false_since_instruct = 0
         self._event("reinstruct", why="false responses")
-        self._message("Only when you hear a tone", INSTRUCTIONS,
+        self._message("Only when you hear a tone", self.instructions,
                       "Experimenter: remind the listener to press only when a tone is heard, "
                       "then press Enter", self._resume_run)
 

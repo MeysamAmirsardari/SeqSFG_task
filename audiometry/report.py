@@ -34,22 +34,22 @@ def chain_sim(rig_like: dict, root=None) -> Optional[Dict[str, Dict[float, float
 def final_hl(screen: dict, sim: Optional[Dict[str, Dict[float, float]]],
              table: Optional[str] = None) -> Dict[str, Dict[float, Optional[float]]]:
     """Hearing levels from the stored nominal thresholds, with the scoring reference table: with the
-    chain's ear-simulator offsets if given, else with the jig offsets the screen stored
-    (provisional)."""
+    chain's ear-simulator offsets if given, else with the offsets the screen presented on (the
+    jig's are provisional)."""
     table = table or R.scoring_table()
     out: Dict[str, Dict[float, Optional[float]]] = {}
     for ear, d in screen.get("thresholds", {}).items():
         out[ear] = {}
         for f, v in d.items():
             fv = float(f)
+            stored = v.get("offset_db", v.get("jig_offset_db"))
             if v.get("nominal_db") is None:
                 out[ear][fv] = None
             elif sim is not None:
                 out[ear][fv] = round(R.hl_from_nominal(v["nominal_db"], fv, sim[ear][R.fkey(fv)],
                                                        table), 1)
-            elif v.get("jig_offset_db") is not None:
-                out[ear][fv] = round(R.hl_from_nominal(v["nominal_db"], fv, v["jig_offset_db"],
-                                                       table), 1)
+            elif stored is not None:
+                out[ear][fv] = round(R.hl_from_nominal(v["nominal_db"], fv, stored, table), 1)
             else:
                 out[ear][fv] = v.get("db_hl_provisional")
     return out
@@ -60,11 +60,22 @@ def verdict(hl: Dict[str, Dict[float, Optional[float]]], screen: Optional[dict] 
     or no response at the top of the range. incomplete: anything missing or unreliable."""
     statuses = {e: {float(f): (v or {}).get("status") for f, v in d.items()}
                 for e, d in ((screen or {}).get("thresholds") or {}).items()}
-    worse = missing = False
+    worse = missing = above = False
+    fixed = ((screen or {}).get("plan") or {}).get("mode") == "fixed"
     for ear in R.CUPS:
         for f in R.SCREEN_HZ:
             v = hl.get(ear, {}).get(f)
             st = statuses.get(ear, {}).get(f)
+            if fixed:                    # the re-scored value is the lowest level passed, as actually
+                if st == "pass":         # presented: it must be at or below the criterion
+                    if v is not None and v > S.PASS_DB_HL + 0.05:
+                        above = True
+                    continue
+                if st in P.FAIL_STATUSES:
+                    worse = True
+                else:
+                    missing = True
+                continue
             if v is None:
                 if st in P.FAIL_STATUSES:
                     worse = True
@@ -74,7 +85,9 @@ def verdict(hl: Dict[str, Dict[float, Optional[float]]], screen: Optional[dict] 
                 worse = True
     if worse:
         return "fail"
-    return "incomplete" if missing else "pass"
+    if missing:
+        return "incomplete"
+    return "passed_above_criterion" if above else "pass"
 
 
 def _sessions(root, pattern: str) -> List[tuple]:
@@ -122,6 +135,13 @@ def _sd(xs: List[float]) -> Optional[float]:
 def _rig_section(rig: R.Rig, root, say) -> Optional[Dict[str, Dict[float, float]]]:
     say(f"\nRig {rig.headphones} at system volume {rig.volume} on '{rig.device}', since {rig.since}")
     recs = R.level_records(root, headphones=rig.headphones, volume=rig.volume)
+    if not R.jig_in_use(recs):
+        say("  Jig: not used. The chain's stability is the ear simulator at the start against the "
+            "end (below), with the daily listening checks in between.")
+    mp = R.mapped_scale(rig, root)
+    if mp:
+        say(f"  Provisional scale until the ear simulator: the volume-{mp['source_rig']['volume']} jig "
+            f"baseline shifted by {mp['shift_db']:+.2f} dB (map-scale, {mp['created'][:16]})")
     for cup in R.CUPS:
         js = [r for r in recs if r["coupler"] == "jig" and R.usable(r) and r["cup"] == cup
               and R.fkey(r["freq_hz"]) == 1000.0]
@@ -152,6 +172,17 @@ def _rig_section(rig: R.Rig, root, say) -> Optional[Dict[str, Dict[float, float]
         l, r = sim["left"][R.fkey(f)], sim["right"][R.fkey(f)]
         say(f"    {f:>8g} Hz: left {l:+.2f}, right {r:+.2f}, mean {(l + r) / 2:+.2f} -> nominal 60 "
             f"dB = {60 + (l + r) / 2:.1f} dB SPL (long-term level)")
+    changes = R.sim_changes(recs)
+    if changes:
+        (c0, f0), (a0, b0, t0, t1) = max(changes.items(), key=lambda kv: abs(kv[1][1] - kv[1][0]))
+        say(f"  Ear simulator, first ({t0[:10]}) against latest ({t1[:10]}): largest change "
+            f"{b0 - a0:+.2f} dB ({c0} cup, {f0:g} Hz), over {len(changes)} cup-frequencies; the "
+            f"offsets above are the latest")
+        for (c, f), (a_, b_, _, _) in sorted(changes.items()):
+            if abs(b_ - a_) > S.DRIFT_LIMIT_DB:
+                say(f"    ✗ {c} {f:g} Hz changed {b_ - a_:+.2f} dB (more than {S.DRIFT_LIMIT_DB:g})")
+    else:
+        say("  Ear simulator: measured on one day only; measure it again after the last listener")
     for r in recs:
         if r["coupler"] != "ear-simulator" or R.usable(r) or r.get("trial"):
             continue
@@ -214,8 +245,11 @@ def cmd_report(a, say=print, root=None) -> int:
         hl = final_hl(s, sim, table)
         v = verdict(hl, s)
         scale = "ear simulator" if sim else "jig, provisional"
+        fixed = (s.get("plan") or {}).get("mode") == "fixed"
+        what = (f"screen at {s.get('screen_level_db_hl', S.SCREEN_LEVEL_DB_HL):g} dB HL; levels actually "
+                f"presented" if fixed else "hearing levels")
         say(f"\n{p.parent.relative_to(base)} ({chain.get('headphones')} at {chain.get('volume')}): "
-            f"{s.get('status')}; hearing levels ({scale}, {table}): {v.upper()}")
+            f"{s.get('status')}; {what} ({scale}, {table}): {v.upper()}")
         for ear in R.CUPS:
             if ear in hl:
                 say(f"  {ear:5} " + "  ".join(f"{f:g}:{'-' if x is None else f'{x:g}'}"

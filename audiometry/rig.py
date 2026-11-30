@@ -79,7 +79,10 @@ def offset_from_reading(reading_db: float, freq: float = 1000.0, weighting: str 
     return reading_db - weighting_db(freq, weighting) - nominal_db
 
 
-def retspl(freq: float, table: str = "hda200") -> float:
+def retspl(freq: float, table: Optional[str] = None) -> float:
+    """The reference value at a frequency; by default from the scoring table (the HD 280 Pro's
+    once they are entered, which they are since 2026-11-19)."""
+    table = table or scoring_table()
     t = {"hda200": S.RETSPL_HDA200, "hd280pro": S.RETSPL_HD280PRO,
          "hd280pro_secondary": S.RETSPL_HD280PRO_SECONDARY}[table]
     k = int(round(freq))
@@ -93,11 +96,11 @@ def scoring_table() -> str:
     return "hd280pro" if all(int(f) in S.RETSPL_HD280PRO for f in SCREEN_HZ) else "hda200"
 
 
-def nominal_from_hl(hl: float, freq: float, offset: float, table: str = "hda200") -> float:
+def nominal_from_hl(hl: float, freq: float, offset: float, table: Optional[str] = None) -> float:
     return hl + retspl(freq, table) - offset
 
 
-def hl_from_nominal(nominal: float, freq: float, offset: float, table: str = "hda200") -> float:
+def hl_from_nominal(nominal: float, freq: float, offset: float, table: Optional[str] = None) -> float:
     return nominal + offset - retspl(freq, table)
 
 
@@ -109,7 +112,8 @@ def range_problems(offsets: Dict[str, Dict[float, float]], top_hl: float = S.CAP
             top = nominal_from_hl(top_hl, f, d[fkey(f)])
             if top > NOMINAL_MAX_DB + 1e-9 or peak_for(top) > MAX_PEAK:
                 bad.append(f"{cup} {f:g} Hz: {top_hl:g} dB HL would need {top:.1f} nominal dB "
-                           f"(the limit is {NOMINAL_MAX_DB:g}); is the jig reading right?")
+                           f"(the limit is {NOMINAL_MAX_DB:g}): is the reading right? If it is, "
+                           f"the volume is too low")
     return bad
 
 
@@ -326,6 +330,62 @@ def offsets_for(records: Iterable[dict], coupler: str, freqs: Iterable[float],
                 return None
             out[c][fkey(f)] = float(r["offset_db"])
     return out
+
+
+def level_scale(records: Iterable[dict], freqs: Iterable[float] = SCREEN_HZ, mapped: Optional[dict] = None
+                ) -> Optional[Tuple[Dict[str, Dict[float, float]], str]]:
+    """The scale the screen and the listening checks present on, and where it comes from: the ear
+    simulator's latest offsets when it has measured every cup at every one of these frequencies,
+    else this rig's own jig baseline, else a scale mapped from an earlier rig's jig baseline
+    (`mapped`, see `mapped_scale`), else None. Only the ear simulator's is a measurement."""
+    recs, freqs = list(records), list(freqs)
+    sim = offsets_for(recs, "ear-simulator", freqs, which="latest")
+    if sim is not None:
+        return sim, "ear-simulator"
+    jig = offsets_for(recs, "jig", freqs, which="first")
+    if jig is not None:
+        return jig, "jig"
+    if mapped:
+        try:
+            return {c: {fkey(f): float(mapped["offsets"][c][f"{fkey(f):g}"]) for f in freqs} for c in CUPS}, "mapped"
+        except KeyError:
+            return None
+    return None
+
+
+def mapped_path(rig: "Rig", root: Optional[Path] = None) -> Path:
+    return rig_dir(root) / f"scale_{rig.headphones}_{rig.volume}.json"
+
+
+def mapped_scale(rig: Optional["Rig"], root: Optional[Path] = None) -> Optional[dict]:
+    """A provisional scale for a rig that has no jig baseline of its own: an earlier rig's jig
+    baseline shifted by the volume difference (written once by `audiometry map-scale`)."""
+    if rig is None:
+        return None
+    p = mapped_path(rig, root)
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+
+
+def jig_in_use(records: Iterable[dict]) -> bool:
+    """The jig is optional. It is in use once it has a baseline at 1 kHz in both cups; from then on
+    the daily check reads it."""
+    recs = list(records)
+    return all(baseline(recs, c, f) is not None for c in CUPS for f in DAILY_HZ)
+
+
+def sim_changes(records: Iterable[dict]) -> Dict[Tuple[str, float], Tuple[float, float, str, str]]:
+    """(cup, frequency) -> (first, latest, first time, latest time) of the ear simulator's usable
+    check-tone records, weighting taken out, where the two were made on different days: the
+    chain's stability between the start and the end of the study."""
+    first: Dict[Tuple[str, float], dict] = {}
+    last: Dict[Tuple[str, float], dict] = {}
+    for r in records:
+        if r.get("coupler") == "ear-simulator" and usable(r):
+            k = (r["cup"], fkey(r["freq_hz"]))
+            first.setdefault(k, r)
+            last[k] = r
+    return {k: (unweighted(first[k]), unweighted(last[k]), first[k]["time"], last[k]["time"])
+            for k in first if str(first[k]["time"])[:10] != str(last[k]["time"])[:10]}
 
 
 # ---- typed readings --------------------------------------------------------------------------------

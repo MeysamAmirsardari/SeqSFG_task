@@ -224,3 +224,7 @@ data_*/
 # Generated stimuli and analysis output: rebuild with `seqsfg demo` / `seqsfg analyze`.
 demo/*.wav
 *.wav
+
+# Third-party papers stay local: the repo is public
+documents/papers/
+documents/paper_reviews/**/*.pdf

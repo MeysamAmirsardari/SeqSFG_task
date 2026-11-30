@@ -6,9 +6,10 @@ saved if the system volume changed during a measurement.
 """
 from __future__ import annotations
 
+import math
 import time
 from datetime import datetime
-from typing import Callable, Dict, List, Optional, Sequence
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -36,16 +37,23 @@ SIM_TEXT = (
 class Output:
     """The headphone output at a fixed system volume, with the shared audio engine."""
 
-    def __init__(self, volume: int, say: Say = print):
+    def __init__(self, volume: int, say: Say = print, device_match: Optional[str] = None):
         from tsync.audio import AudioEngine, find_output
         from tsync.system import set_output_volume
         self.say = say
-        self.device = find_output(R.DEVICE_MATCH)
+        self.device = find_output(device_match or R.DEVICE_MATCH)
         back = set_output_volume(int(volume))
-        if not back.get("readable") or back.get("output_volume") != int(volume) or back.get("muted"):
+        if not back.get("readable") or back.get("muted"):
             raise SystemExit(f"✗ the system volume reads {back.get('output_volume')} "
                              f"(muted {back.get('muted')}) after setting {volume}; nothing measured")
+        got = int(back.get("output_volume"))
+        if got != int(volume):
+            # A USB device with its own volume steps: macOS rounds to the nearest one. The level
+            # is still fixed and reproducible, so the achieved value becomes the value of record.
+            say(f"! this output has its own volume steps: asked {volume}, the system set {got}. "
+                f"{got} is what is recorded and what every session must use.")
         self.volume = back
+        self.asked_volume = int(volume)
         self.engine = AudioEngine(self.device["index"], R.SAMPLE_RATE, R.CHANNELS, R.BLOCKSIZE,
                                   R.LATENCY)
         self.engine.start()
@@ -222,23 +230,250 @@ def cmd_setup(a, ask: Ask = input, say: Say = print, root=None) -> int:
     if not a.no_audio:
         from tsync.audio import find_output
         from tsync.system import set_output_volume
-        dev = find_output(R.DEVICE_MATCH)
+        dev = find_output(getattr(a, "device", None) or R.DEVICE_MATCH)
         back = set_output_volume(a.volume)
-        if back.get("output_volume") != a.volume:
-            say(f"✗ macOS reads the volume back as {back.get('output_volume')}, not "
-                f"{a.volume}: pick a volume that reads back exactly")
+        if not back.get("readable") or back.get("muted"):
+            say(f"✗ the volume reads {back.get('output_volume')} (muted {back.get('muted')}) "
+                f"after setting {a.volume}: fix the output before fixing the rig")
             return 2
+        volume = int(back.get("output_volume"))
+        if volume != int(a.volume):
+            say(f"! this output has its own volume steps: asked {a.volume}, the system set "
+                f"{volume}. The rig records {volume}; use --volume {volume} from now on.")
         device = dev["name"]
     else:
-        device = "External Headphones"
-    rig = R.Rig(a.headphones, int(a.volume), device, R.now_iso(), a.note or "")
+        volume, device = int(a.volume), "External Headphones"
+    if old is not None and old.headphones == a.headphones and old.volume == volume:
+        say(f"✓ the rig is already {old.headphones} at volume {old.volume}; nothing changed")
+        return 0
+    rig = R.Rig(a.headphones, volume, device, R.now_iso(), a.note or "")
     rig.save(root)
     say(f"✓ rig: {rig.headphones} on '{rig.device}' at system volume {rig.volume}. Every "
         f"session (tcmr, tinc, the screen) runs at --volume {rig.volume} --uncalibrated.")
     return 0
 
 
-def cmd_levels(a, ask: Ask = input, say: Say = print, root=None) -> int:
+def _volume_now() -> dict:
+    """What the system reports for its output volume right now."""
+    from tsync.system import volume_settings
+    return volume_settings()
+
+
+# ---- a bare tone at a chosen volume ------------------------------------------------------------
+def cmd_tone(a, ask: Ask = input, say: Say = print, root=None) -> int:
+    """Play one steady tone at a system volume you name, and report the volume actually set.
+
+    A bench helper, not a measurement: it writes no record, so it can never define a baseline or
+    an offset, and it does not read or need a rig. `--nominal` is the digital level on the
+    package's own scale; the system volume is what this command sets.
+    """
+    vol = int(a.volume)
+    if not 1 <= vol <= 100:
+        say("✗ --volume must be 1 to 100")
+        return 2
+    nominal = R.TEST_NOMINAL_DB if getattr(a, "nominal", None) is None else float(a.nominal)
+    if nominal > R.NOMINAL_MAX_DB or R.peak_for(nominal) > R.MAX_PEAK:
+        say(f"✗ --nominal {nominal:g} is above the {R.NOMINAL_MAX_DB:g}-dB limit")
+        return 2
+    freq = float(a.frequency)
+    seconds = float(a.seconds)
+    cups = ["left", "right"] if a.cup == "both" else [a.cup]
+    try:
+        buf = sum(tone(freq, seconds, R.peak_for(nominal), c) for c in cups)
+    except ValueError as e:
+        say(f"✗ {e}")
+        return 2
+    try:
+        out = Output(vol, say, getattr(a, "device", None))
+    except SystemExit as e:                 # Output refuses a volume it could not set
+        say(str(e))
+        return 1
+    try:
+        v = out.volume
+        say(f"\n✓ asked for volume {vol}; the system now reads output volume "
+            f"{v.get('output_volume')}, muted {bool(v.get('muted'))}, on '{out.device['name']}'.")
+        say(f"  {freq:g} Hz, {nominal:.2f} nominal dB (peak {R.peak_for(nominal):.4f}), "
+            f"{'both cups' if len(cups) == 2 else cups[0] + ' cup'}, {seconds:g} s.")
+        say("  This writes no record: read the meter and enter it with `levels` when you want one "
+            "kept.")
+        while True:
+            out.play_buffer(buf)
+            t = ask("\n  playing — Enter to play it again, or 'q' to stop: ").strip()
+            if t.lower().startswith("q"):
+                break
+        after = _volume_now()
+        say(f"\n  volume after playing: {after.get('output_volume')} "
+            f"(muted {bool(after.get('muted'))})"
+            + ("" if out.volume_unchanged() else "  ✗ IT CHANGED WHILE PLAYING: "
+               "any reading taken just now is void"))
+    finally:
+        out.close()
+    return 0
+
+
+# ---- choosing the volume ----------------------------------------------------------------------
+AIM_CAP_DB = 72.0        # the 1-kHz check tone may sit this high if 8 kHz needs the headroom
+AIM_MARGIN_DB = 1.0      # asked for on top of a shortfall, so the next try clears it
+AIM_TOLERANCE_DB = 0.5   # within this of the aim, the volume is accepted
+MAX_TRIAL_PASSES = 8
+
+
+def aim_db(recs: List[R.LevelRecord], top_hl: float) -> Tuple[float, float]:
+    """The 1-kHz level to aim for, and the worst screen shortfall in dB.
+
+    The aim is the check tone's own level, so that nominal dB are dB SPL at 1 kHz. If a screen
+    frequency cannot reach `top_hl` under the nominal ceiling, the aim rises by the shortfall:
+    raising the output by X dB raises that cup's offset by X and so lowers the nominal level it
+    needs by X. 8 kHz is normally the binding one.
+    """
+    screen_f = {R.fkey(f) for f in R.SCREEN_HZ}
+    short = 0.0
+    for r in recs:
+        if R.fkey(r.freq_hz) in screen_f:
+            short = max(short, R.nominal_from_hl(top_hl, r.freq_hz, r.offset_db())
+                        - R.NOMINAL_MAX_DB)
+    if short <= 0.0:
+        return R.TEST_NOMINAL_DB, 0.0
+    return min(R.TEST_NOMINAL_DB + short + AIM_MARGIN_DB, AIM_CAP_DB), short
+
+
+def propose_volume(points: Sequence[Tuple[int, float]], aim: float) -> Optional[int]:
+    """The next system volume to try, from measured (volume, 1-kHz dB) pairs.
+
+    macOS output volume has no documented mapping to dB, so the level is taken to be linear in
+    20*log10(volume): one point assumes a gain proportional to the volume, two or more fit the
+    slope by least squares. The meter is the judge either way, so a poor model costs one extra
+    pass, never a wrong offset. None means the aim is out of the volume range.
+    """
+    pts = [(int(v), float(d)) for v, d in points if int(v) > 0]
+    if not pts:
+        return None
+    v0, d0 = pts[-1]
+    k = 1.0
+    if len(pts) >= 2:
+        xs = [20.0 * math.log10(v) for v, _ in pts]
+        ys = [d for _, d in pts]
+        mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+        sxx = sum((x - mx) ** 2 for x in xs)
+        if sxx > 1e-9:
+            slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
+            if slope > 0.05:                      # a sane, rising fit only
+                k = slope
+    want = v0 * 10.0 ** ((aim - d0) / (20.0 * k))
+    nxt = int(round(want))
+    tried = {v for v, _ in pts}
+    while nxt in tried and 1 <= nxt <= 100:       # never re-measure the same volume
+        nxt += 1 if want >= v0 else -1
+    if nxt < 1 or nxt > 100:
+        return None
+    return nxt
+
+
+def _volume_search(a, recs: List[R.LevelRecord], r1: R.LevelRecord, top_hl: float, _pass: int,
+                   ask: Ask, say: Say, root) -> int:
+    """After a trial: judge this volume, propose the next one and, if accepted, measure again.
+
+    Trial records never define a baseline or an offset (`rig.usable`), so a pass here only costs
+    bench time. The meter is always the judge: the proposal is a starting point, never a result.
+    """
+    aim, short = aim_db(recs, top_hl)
+    got = r1.mean_db
+    here = int(r1.volume)
+    # On an output with its own volume steps the aim may sit between two of them. Once the screen
+    # fits, a finer step is a convenience, not a requirement, so the grid optimum is accepted.
+    want = propose_volume([(here, got)], aim)
+    at_grid_optimum = want is None or _achieved(want, here) == here
+    if short <= 0.0 and (abs(got - R.TEST_NOMINAL_DB) <= AIM_TOLERANCE_DB or at_grid_optimum):
+        why = (f"1 kHz is within {AIM_TOLERANCE_DB:g} dB of {R.TEST_NOMINAL_DB:.1f}"
+               if abs(got - R.TEST_NOMINAL_DB) <= AIM_TOLERANCE_DB else
+               f"1 kHz reads {got:.1f} dB and this output's volume steps get no closer to "
+               f"{R.TEST_NOMINAL_DB:.1f} — which only costs the convenience of nominal dB "
+               f"being dB SPL, and the offsets carry it")
+        say(f"\n✓ volume {here} works: every screen frequency fits and {why}. Fix it now:\n"
+            f"    python -m audiometry setup --headphones {a.headphones or 'LABEL'} "
+            f"--volume {here}"
+            + (f" --device \"{a.device}\"" if getattr(a, "device", None) else ""))
+        return 0
+    if short > 0.0:
+        say(f"\nThe screen is {short:.1f} dB short at its worst frequency, so aim for "
+            f"{aim:.1f} dB SPL at 1 kHz instead of {R.TEST_NOMINAL_DB:.1f} "
+            f"(cap {AIM_CAP_DB:g}).")
+    if _pass >= MAX_TRIAL_PASSES:
+        say(f"\n✗ {_pass} tries without a volume that fits. Stopping. If the proposals have "
+            f"stopped moving, the chain cannot reach it: the bare jack may need an amplifier, "
+            f"which is a change to make before the first listener, not after.")
+        return 1
+    pts = _trial_points(root, a.headphones)
+    nxt = propose_volume(pts or [(here, got)], aim)
+    if nxt is not None:
+        snapped = _achieved(nxt, here)
+        if snapped != nxt:
+            say(f"  (volume {nxt} is not a step this output has; it sets {snapped})")
+        nxt = snapped
+    if nxt is not None and nxt == here:
+        say(f"\n✗ volume {here} is the closest step this output has to {aim:.1f} dB, and the "
+            f"screen still does not fit. This chain cannot do it: use a different output or "
+            f"lower the screen's top. Deciding that is today's work, not Wednesday's.")
+        return 1
+    if nxt is None:
+        say(f"\n✗ {aim:.1f} dB SPL is out of the volume range (1-100) on this chain. The bare "
+            f"jack may not be able to drive the screen's top at 8 kHz; raise it with an "
+            f"amplifier before the first listener, or lower the screen's top.")
+        return 1
+    say(f"\nNext try: volume {nxt} (this was {a.volume}, reading {got:.1f} dB, aim "
+        f"{aim:.1f} dB).")
+    t = ask("Enter to measure at that volume, a number to use another, or 'n' to stop: ").strip()
+    if t.lower().startswith("n"):
+        return 0
+    if t:
+        try:
+            nxt = int(round(float(t)))
+        except ValueError:
+            say("✗ not a number; stopping.")
+            return 0
+        if not 1 <= nxt <= 100:
+            say("✗ a volume must be 1 to 100; stopping.")
+            return 0
+    import copy
+    nxt_args = copy.copy(a)
+    nxt_args.volume = nxt
+    return cmd_levels(nxt_args, ask=ask, say=say, root=root, _pass=_pass + 1)
+
+
+def _achieved(volume: int, fallback: int) -> int:
+    """The volume this output actually takes when asked for `volume`.
+
+    A USB device may expose its own steps and macOS rounds to them, so a proposal has to be
+    checked against the hardware rather than assumed. Leaves the volume where it was asked for:
+    the caller is about to measure there, or restores it by asking again.
+    """
+    try:
+        from tsync.system import set_output_volume
+        back = set_output_volume(int(volume))
+        got = back.get("output_volume")
+        return int(got) if got is not None else int(fallback)
+    except Exception:
+        return int(volume)
+
+
+def _trial_points(root, headphones) -> List[Tuple[int, float]]:
+    """Every 1-kHz trial reading on the ear simulator for this pair, oldest first."""
+    out: List[Tuple[int, float]] = []
+    for r in R.level_records(root, coupler="ear-simulator", include_trials=True):
+        if not r.get("trial") or r.get("signal", "tone") != "tone":
+            continue
+        if headphones and r.get("headphones") not in (headphones, "?"):
+            continue
+        if R.fkey(float(r.get("freq_hz", 0))) != R.fkey(1000.0):
+            continue
+        v, d = r.get("volume"), r.get("mean_db")
+        if v is None or d is None:
+            continue
+        out.append((int(v), float(d)))
+    return out
+
+
+def cmd_levels(a, ask: Ask = input, say: Say = print, root=None, _pass: int = 1) -> int:
     coupler = a.coupler
     reseats = a.reseats or (5 if coupler == "ear-simulator" else 3)
     weighting = a.weighting or ("Z" if coupler == "ear-simulator" else "C")
@@ -267,7 +502,8 @@ def cmd_levels(a, ask: Ask = input, say: Say = print, root=None) -> int:
     fields["temperature_c"] = _optional_number(ask, "Room temperature in °C (Enter to skip): ",
                                                5, 40)
     fields["humidity_pct"] = _optional_number(ask, "Relative humidity in % (Enter to skip): ", 1, 100)
-    out = Output(fields["volume"], say)
+    out = Output(fields["volume"], say, getattr(a, "device", None))
+    fields["volume"] = int(out.volume.get("output_volume"))
     try:
         if fields["device"] == "?":
             fields["device"] = out.device["name"]
@@ -281,6 +517,10 @@ def cmd_levels(a, ask: Ask = input, say: Say = print, root=None) -> int:
     if recs is None:
         return 1
     standard = signal == "tone" and abs(nominal - R.TEST_NOMINAL_DB) < 0.01
+    if signal == "tone" and not standard:
+        say(f"\n! --nominal {nominal:g} is not the check tone's {R.TEST_NOMINAL_DB:.2f} dB, so "
+            f"these readings are linearity only: they are saved but will NEVER define a baseline "
+            f"or an offset (rig.usable). Drop --nominal to measure the check tone.")
     ok = True
     if coupler == "jig" and standard and not a.trial:
         ok = _judge(recs, previous, say)
@@ -291,19 +531,86 @@ def cmd_levels(a, ask: Ask = input, say: Say = print, root=None) -> int:
                 f"{d['range_db']:.1f}" + ("" if d["offset_db"] is None else
                                           f", offset {d['offset_db']:+.2f} dB"))
     _save(recs, root)
+    top = max(S.HIGH_CHECK_DB_HL, S.CAP_DB_HL)
+    screen_f = {R.fkey(f) for f in R.SCREEN_HZ}
     if a.trial:
+        if standard:
+            say(f"\nThe screen's top ({top:g} dB HL) at this volume:")
+            for r in recs:
+                if R.fkey(r.freq_hz) in screen_f:
+                    need = R.nominal_from_hl(top, r.freq_hz, r.offset_db())
+                    say(f"  {r.cup:5} {r.freq_hz:>6g} Hz: {need:.1f} nominal dB (limit "
+                        f"{R.NOMINAL_MAX_DB:g}) " + ("✓" if need <= R.NOMINAL_MAX_DB
+                                                     else "✗ too low: raise the volume"))
         r1 = [r for r in recs if r.freq_hz == 1000.0]
-        if r1:
+        if r1 and coupler == "ear-simulator":
+            say(f"\nAim: the 1-kHz check tone at {R.TEST_NOMINAL_DB:.1f} dB SPL on the ear simulator "
+                f"(Z): the nominal levels are then dB SPL at 1 kHz. This try read "
+                f"{r1[0].mean_db:.1f} dB at volume {a.volume}.")
+        elif r1:
             say(f"\nAim: the 1-kHz check tone at {R.TEST_NOMINAL_DB:.1f} dB on the jig. This try "
                 f"read {r1[0].mean_db:.1f} dB at volume {a.volume}.")
-        return 0
+        if not (standard and r1):
+            return 0
+        if coupler == "jig":
+            say("\n! the jig fixes the volume provisionally: it gives stability, not dB SPL. "
+                "The ear simulator measures the same chain later and `report` converts every "
+                "session; until then no level is in dB SPL.")
+        return _volume_search(a, recs, r1[0], top, _pass, ask, say, root)
     if not ok:
         say(f"\n✗ drift above {S.DRIFT_LIMIT_DB:g} dB (saved, marked failed). Reseat and measure "
             f"again; if it stays, find what changed (volume, cable, cushion, jig) before any "
             f"listener. A change that cannot be undone starts a new chain: measure it on the ear "
             f"simulator again.")
         return 1
+    if coupler == "ear-simulator" and standard:
+        scale = R.level_scale(R.level_records(root, headphones=fields["headphones"],
+                                              volume=fields["volume"]))
+        bad = R.range_problems(scale[0], top) if scale and scale[1] == "ear-simulator" else []
+        if bad:
+            say("\n✗ at this volume the screen and the daily check cannot reach "
+                f"{top:g} dB HL:\n  " + "\n  ".join(bad) + "\n  Both will refuse this rig. While "
+                "you are at the simulator, choose a higher volume (`levels --trial`), then "
+                "`setup --new-rig` and measure again.")
+            return 1
     say("\n✓ saved")
+    return 0
+
+
+STEP_DB_PER_VOLUME = 0.43   # measured on the jig around volume 54-57, on 2026-11-29 (both macOS versions)
+
+
+def cmd_map_scale(a, ask: Ask = input, say: Say = print, root=None) -> int:
+    """Give the current rig a provisional scale from an earlier rig's jig baseline (same headphones),
+    shifted by (current volume - earlier volume) x step. Written once; never edited."""
+    rig = _need_rig(root)
+    src = int(a.from_volume)
+    old = [r for r in R.rig_history(root) if r.headphones == rig.headphones and r.volume == src]
+    if not old:
+        say(f"✗ no earlier rig {rig.headphones} at volume {src}")
+        return 2
+    recs = R.level_records(root, headphones=rig.headphones, volume=src)
+    base = R.offsets_for(recs, "jig", R.ALL_HZ, which="first")
+    if base is None:
+        say(f"✗ the rig at volume {src} has no jig baseline at every frequency")
+        return 2
+    path = R.mapped_path(rig, root)
+    if path.exists():
+        say(f"✓ {path.name} already exists; it is never rewritten")
+        return 0
+    step = float(a.step_db)
+    shift = (rig.volume - src) * step
+    used = R.pick_records(recs, "jig", "first")
+    doc = {"rig": rig.__dict__, "created": R.now_iso(), "source_rig": old[-1].__dict__,
+           "source_records": {f"{c} {f:g}": r["time"] for (c, f), r in used.items()},
+           "source_macos": sorted({(r.get("environment") or {}).get("macos") for r in used.values()} - {None}),
+           "step_db_per_volume": step, "shift_db": round(shift, 3),
+           "offsets": {c: {f"{f:g}": round(v + shift, 3) for f, v in d.items()} for c, d in base.items()},
+           "note": a.note or ""}
+    R.write_json_atomic(path, doc)
+    say(f"✓ {path.name}: the volume-{src} jig baseline shifted by {shift:+.2f} dB "
+        f"({rig.volume - src:+d} steps x {step:g} dB) for {rig.headphones} at volume {rig.volume}. "
+        f"Provisional: the ear simulator replaces it, and `report` re-scores every screen.")
     return 0
 
 
@@ -356,32 +663,37 @@ def listening_check(out: Output, offsets: Dict[str, Dict[float, float]], level_h
 def cmd_daily(a, ask: Ask = input, say: Say = print, root=None) -> int:
     rig = _need_rig(root)
     recs_all = R.level_records(root, headphones=rig.headphones, volume=rig.volume)
-    offsets = R.offsets_for(recs_all, "jig", R.SCREEN_HZ, which="first")
-    if offsets is None:
-        say("✗ no jig baseline at every screening frequency yet: run "
-            "`python -m audiometry levels --frequencies all` once first")
+    scale = R.level_scale(recs_all, mapped=R.mapped_scale(rig, root))
+    if scale is None:
+        say("✗ no level scale yet for this rig. With the jig: `python -m audiometry levels --coupler jig --frequencies all`, then `python -m audiometry daily`. (On a real IEC 60318-1 ear simulator only: `--coupler ear-simulator`.)")
         return 2
+    offsets, source = scale
+    use_jig = R.jig_in_use(recs_all)
     bad = R.range_problems(offsets, max(S.HIGH_CHECK_DB_HL, S.CAP_DB_HL))
     if bad:
-        say("✗ the baseline puts the listening check out of range:\n  " + "\n  ".join(bad))
+        say("✗ the levels put the listening check out of range:\n  " + "\n  ".join(bad))
         return 2
     full = [r for r in recs_all if r.get("coupler") == "jig" and R.usable(r)
             and R.fkey(r["freq_hz"]) == R.fkey(250.0)]
-    if full:
+    if use_jig and full:
         last = R.parse_time(full[-1]["time"])
         if last is not None and (datetime.now().astimezone() - last).days >= S.WEEKLY_FULL_JIG_DAYS:
             say("⚠ the jig has not been read at every frequency for a week: run "
                 "`python -m audiometry levels --frequencies all` today as well")
-    say("Daily check (BSA 2018 11.1, Stage A, plus the level on the jig).")
+    if use_jig:
+        say("Daily check (BSA 2018 11.1, Stage A, plus the level on the jig).")
+    else:
+        say("Daily check (BSA 2018 11.1, Stage A). No jig is in use: the level is measured on the "
+            "ear simulator at the start and again after the last listener.")
     answers = {k: _yes(ask, "  " + text.format(headphones=rig.headphones) + "?")
                for k, text in S.DAILY_CHECKLIST}
     record = {"time": R.now_iso(), "checklist": answers, "operator": a.operator or "",
-              "rig": rig.__dict__}
+              "rig": rig.__dict__, "scale": source, "jig": use_jig}
     if not all(answers.values()):
         say("✗ fix the items answered 'n' first; nothing else is checked")
         R.append_jsonl(R.rig_dir(root) / "daily.jsonl", {**record, "ok": False})
         return 1
-    cal = _optional_number(
+    cal = None if not use_jig else _optional_number(
         ask, "Sound calibrator on the SL-100 (94 dB, 1 kHz): the reading, or Enter if none: ", 80, 110)
     record["calibrator_reading_db"] = cal
     if cal is not None:
@@ -395,7 +707,6 @@ def cmd_daily(a, ask: Ask = input, say: Say = print, root=None) -> int:
     temp = _optional_number(ask, "Room temperature in °C (Enter to skip): ", 5, 40)
     hum = _optional_number(ask, "Relative humidity in % (Enter to skip): ", 1, 100)
     record.update(temperature_c=temp, humidity_pct=hum)
-    say(JIG_TEXT)
     fields = dict(volume=rig.volume, headphones=rig.headphones, device=rig.device, weighting="C",
                   meter=a.meter or "", operator=a.operator or "", note="daily",
                   temperature_c=temp, humidity_pct=hum)
@@ -405,15 +716,18 @@ def cmd_daily(a, ask: Ask = input, say: Say = print, root=None) -> int:
         if out.device["name"] != rig.device:
             say(f"✗ the output is '{out.device['name']}', the rig's is '{rig.device}'")
             return 2
-        recs = measure(out, R.DAILY_HZ, R.CUPS, a.reseats, "jig", fields, ask, say)
-        if recs is None:
-            record["why"] = "the volume changed during the jig reading"
-            return 1
-        level_ok = _judge(recs, recs_all, say)
-        _save(recs, root)                          # kept even if a later step fails
-        record["drift_db"] = {r.cup: round(R.unweighted(r.as_dict())
-                                           - R.unweighted(R.baseline(recs_all, r.cup, r.freq_hz)), 2)
-                              for r in recs if R.baseline(recs_all, r.cup, r.freq_hz)}
+        level_ok = True
+        if use_jig:
+            say(JIG_TEXT)
+            recs = measure(out, R.DAILY_HZ, R.CUPS, a.reseats, "jig", fields, ask, say)
+            if recs is None:
+                record["why"] = "the volume changed during the jig reading"
+                return 1
+            level_ok = _judge(recs, recs_all, say)
+            _save(recs, root)                      # kept even if a later step fails
+            record["drift_db"] = {r.cup: round(R.unweighted(r.as_dict()) - R.unweighted(
+                R.baseline(recs_all, r.cup, r.freq_hz)), 2)
+                for r in recs if R.baseline(recs_all, r.cup, r.freq_hz)}
         say("\nNow wear the headphones yourself (left cup on the left ear).")
         low = listening_check(out, offsets, S.LOW_CHECK_DB_HL, ask, say,
                               "Heard every tone, each just audible, with no hum, hiss or fan noise")
@@ -429,7 +743,7 @@ def cmd_daily(a, ask: Ask = input, say: Say = print, root=None) -> int:
         same_volume = out.volume_unchanged()
         ok = level_ok and all(low.values()) and all(high.values()) and cable and same_volume
         record.update(low_check=low, high_check=high, cable_check=cable,
-                      volume_unchanged=same_volume, jig_ok=level_ok)
+                      volume_unchanged=same_volume, jig_ok=level_ok if use_jig else None)
     finally:
         out.close()
         R.append_jsonl(R.rig_dir(root) / "daily.jsonl", {**record, "ok": ok})

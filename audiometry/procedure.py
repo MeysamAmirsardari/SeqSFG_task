@@ -16,12 +16,12 @@ from __future__ import annotations
 import math
 from collections import deque
 from dataclasses import dataclass, field, replace
-from typing import Deque, Dict, List, Optional, Tuple
+from typing import Deque, Dict, List, Optional, Sequence, Tuple
 
 from . import standards as S
 
 OTHER = {"left": "right", "right": "left"}
-FAIL_STATUSES = ("no_response_at_cap",)
+FAIL_STATUSES = ("no_response_at_cap", "missed_at_screen_level")
 UNRELIABLE_STATUSES = ("unreliable", "unreliable_false_responses")
 
 
@@ -118,6 +118,82 @@ class ThresholdSearch:
                 "steps": [[s.level, int(s.ascending), int(bool(s.heard))] for s in self.steps],
                 "ascending": {f"{k:g}": [self.asc_resp.get(k, 0), n]
                               for k, n in sorted(self.asc_pres.items())}}
+
+
+class FixedLevelCheck:
+    """One ear and one frequency, screened at a few fixed levels (no threshold search).
+
+    With familiarisation (the first tone of an ear pass): from 40 dB HL, up 10 dB after a miss, until
+    a response (BSA 6.6), as ThresholdSearch does. Then ascending through `levels` (15, 17.5, 20 dB
+    HL): at each, a pass at SCREEN_NEED responses within SCREEN_MAX_TONES tones ends the check at
+    that level (the lowest level passed); a miss moves up to the next level; a miss at the last
+    (the criterion) is a fail. Same interface as ThresholdSearch."""
+
+    def __init__(self, levels: Sequence[float] = S.SCREEN_LEVELS_DB_HL,
+                 familiarise_from: Optional[float] = None, cap: float = S.CAP_DB_HL,
+                 need: int = S.SCREEN_NEED, max_tones: int = S.SCREEN_MAX_TONES):
+        if not 1 <= need <= max_tones:
+            raise ValueError("need must be between 1 and max_tones")
+        self.levels = sorted(float(x) for x in levels)
+        self.target = self.levels[-1]
+        self.cap, self.need, self.max_tones = float(cap), need, max_tones
+        self.i = 0
+        if familiarise_from is not None:
+            self.phase, self.level = "familiarise", min(float(familiarise_from), self.cap)
+        else:
+            self.phase, self.level = "screen", self.levels[0]
+        self.start = self.level
+        self.steps: List[Step] = []
+        self.n_heard = self.n_tones = 0
+        self.per_level: Dict[float, List[int]] = {}    # level -> [heard, tones]
+        self.threshold: Optional[float] = None     # the lowest level passed, else None
+        self.status: Optional[str] = None          # pass | missed_at_screen_level | no_response_at_cap
+
+    @property
+    def done(self) -> bool:
+        return self.phase == "done"
+
+    def current(self) -> Step:
+        if self.done:
+            raise RuntimeError("the check is finished")
+        return Step(self.level, self.phase == "screen")
+
+    def record(self, heard: bool) -> None:
+        if self.done:
+            raise RuntimeError("the check is finished")
+        self.steps.append(Step(self.level, self.phase == "screen", bool(heard)))
+        if self.phase == "familiarise":
+            if heard:
+                self.phase, self.level = "screen", self.levels[0]
+            elif self.level >= self.cap:
+                self._finish(None, "no_response_at_cap")
+            else:
+                self.level = min(self.level + S.FAMILIARISATION_STEP_DB, self.cap)
+            return
+        self.n_tones += 1
+        self.n_heard += bool(heard)
+        self.per_level[self.level] = [self.n_heard, self.n_tones]
+        if self.n_heard >= self.need:
+            self._finish(self.level, "pass")
+        elif self.max_tones - self.n_tones < self.need - self.n_heard:
+            if self.i + 1 < len(self.levels):
+                self.i += 1
+                self.level = self.levels[self.i]
+                self.n_heard = self.n_tones = 0
+            else:
+                self._finish(None, "missed_at_screen_level")
+
+    def _finish(self, threshold: Optional[float], status: str) -> None:
+        self.threshold, self.status, self.phase = threshold, status, "done"
+
+    def summary(self) -> dict:
+        return {"start_db_hl": self.start, "threshold_db_hl": self.threshold, "status": self.status,
+                "lowest_passed_db_hl": self.threshold, "screen_level_db_hl": self.target,
+                "levels_db_hl": self.levels,
+                "responses": {f"{k:g}": v for k, v in self.per_level.items()},
+                "n_presentations": len(self.steps),
+                "steps": [[s.level, int(s.ascending), int(bool(s.heard))] for s in self.steps],
+                "ascending": {}}
 
 
 # ---- the test order ---------------------------------------------------------------------------------
@@ -314,6 +390,60 @@ class ScreenPlan:
                           "final_db_hl": {f"{f:g}": v for f, v in r.final.items()},
                           "status": {f"{f:g}": v for f, v in r.statuses.items()}}
                          for r in self.ears]}
+
+
+class FixedLevelPlan(ScreenPlan):
+    """The fixed-level screen: the better ear first; 1000, 2000, 4000, 8000, 500, 250 Hz in each ear
+    (BSA 6.4 order, without the 1-kHz retest, which compares thresholds). A frequency missed at the
+    screening level is re-instructed and tested once more (ASHA 1997); a second miss is a fail."""
+
+    mode = "fixed"
+
+    def __init__(self, first_ear: str, levels: Sequence[float] = S.SCREEN_LEVELS_DB_HL,
+                 cap: float = S.CAP_DB_HL):
+        self.levels = sorted(float(x) for x in levels)
+        self.level = self.levels[-1]                    # the criterion
+        super().__init__(first_ear, cap=cap)
+
+    def _open_ear(self, ear: str, ear_pass: int, retest: bool, familiarise: bool) -> None:
+        self.ears.append(EarResult(ear, ear_pass))
+        for i, f in enumerate(S.TEST_ORDER_HZ):
+            self._queue.append(Test(ear, float(f), "test", ear_pass, familiarise and i == 0))
+
+    def _start(self, t: Test) -> float:
+        return S.FAMILIARISATION_DB_HL if t.familiarise else (self.level if t.retry else self.levels[0])
+
+    def search_for(self, t: Test) -> FixedLevelCheck:
+        """The retest after a miss is at the criterion only."""
+        levels = [self.level] if t.retry else self.levels
+        return FixedLevelCheck(levels, S.FAMILIARISATION_DB_HL if t.familiarise else None, self.cap)
+
+    def finish(self, t: Test, search, extra: Optional[dict] = None,
+               unreliable: Optional[str] = None) -> None:
+        if search.status == "missed_at_screen_level" and not t.retry and not unreliable:
+            self._pop(t)
+            self.current_ear.attempts.append({"freq": t.freq, "kind": t.kind, **search.summary(),
+                                              **(extra or {})})
+            self.flags.append(f"{t.ear} ear, {t.freq:g} Hz: missed at {self.level:g} dB HL; "
+                              f"re-instructed and tested once more")
+            self._queue.appendleft(replace(t, retry=1, familiarise=False))
+            self.events.append("reinstruct")
+            return
+        super().finish(t, search, extra, unreliable)
+
+    def _close_ear(self, res: EarResult) -> None:
+        for f, s in res.tests.items():
+            res.final[f] = s["threshold_db_hl"]
+            res.statuses[f] = s["status"]
+            if s["status"] != "pass":
+                self.flags.append(f"{res.ear} ear, {f:g} Hz: {str(s['status']).replace('_', ' ')}")
+        if res.ear == self.order[0] and res.ear_pass == 1:
+            self.events.append("other_ear")
+            self._open_ear(self.order[1], 1, retest=False, familiarise=False)
+
+    def summary(self) -> dict:
+        return {**super().summary(), "mode": self.mode, "screen_level_db_hl": self.level,
+                "screen_levels_db_hl": self.levels}
 
 
 def _fmt(d: Optional[float]) -> str:

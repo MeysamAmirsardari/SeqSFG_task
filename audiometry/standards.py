@@ -32,13 +32,20 @@ ISO389_8_SEPARATION_MM = 145.0            # cups this far apart when that force 
 ISO389_8_HEADBAND_HEIGHT_MM = 130.0
 ISO389_8_CALIBRATION_TEMP_C = (21.0, 25.0)
 
-# The HD 280 Pro's own RETSPLs (Smull 2019). TO FILL from the paper's table, together with the
-# coupler, adapter and force it states; the report then scores hearing levels with them. Until
-# then the report scores with the HDA 200 values above and shows the difference.
-RETSPL_HD280PRO: Dict[int, float] = {}
-# Four of the paper's values as transcribed by a third party (UW AHSLAB Hearing Screener,
-# js/perceptualCalibration.js, "IEC 60318 coupler with flat-plate adapter"). Not checked against
-# the paper; used only to show the size of the HDA 200 approximation.
+# The HD 280 Pro's own RETSPLs: Smull 2019, Table 2 (p. 182), entered 2026-11-19 from the paper.
+# "Sound pressure levels (dB re: 20 uPa) in an IEC 60318 coupler with flat plate adapter"; the
+# methods (p. 178) name an IEC 60318-1 ear simulator with a flat plate adapter. Derived from AMTAS
+# thresholds of 9 normal-hearing adults (36 ear x headset measurements, two HD 280 Pro headsets)
+# against an HDA 200 calibrated to ISO 389-8. The paper states no headband or static force.
+# The screen presents on, and the report scores with, these values (rig.scoring_table).
+RETSPL_HD280PRO: Dict[int, float] = {
+    125: 37.2, 250: 13.5, 500: 6.8, 750: 1.8, 1000: 1.4, 1500: 3.7, 2000: 1.9, 3000: -3.9,
+    4000: 2.2, 6000: 13.9, 8000: 22.8,
+}
+SMULL2019_COUPLER = "IEC 60318-1 ear simulator with a flat-plate adapter"
+SMULL2019_FORCE_N = None                  # not stated in the paper
+# Four values as a third party had transcribed them (UW AHSLAB Hearing Screener) before the paper
+# was read; they match Table 2.
 RETSPL_HD280PRO_SECONDARY: Dict[int, float] = {500: 6.8, 1000: 1.4, 2000: 1.9, 4000: 2.2}
 
 # ---- BSA 2018 5.1: questions before the test ---------------------------------------------------
@@ -86,6 +93,20 @@ CAP_DB_HL = 60.0                   # a 20-dB HL screen never needs more; BSA's f
                                    # ceiling is 80 dB HL and its high-level check is 60 dB HL
 MAX_PRESENTATIONS = 30             # per threshold; past this the threshold is "unreliable"
 PASS_DB_HL = 20.0                  # the usual research criterion, octaves 250-8000 Hz, both ears
+
+# ---- The fixed-level screen (the default since 2026-11-30) -------------------------------------
+# Pure-tone screening: tones at one hearing level, pass or fail per ear and frequency, no threshold
+# search. ASHA (1997) screening counts no response at the screening level, at any frequency in
+# either ear, as a fail and asks for re-instruction and a rescreen. ASHA screens adults at 25 dB HL
+# (1, 2, 4 kHz); psychoacoustic papers usually report 20 dB HL at the octaves 250-8000 Hz, as here.
+SCREEN_LEVEL_DB_HL = 20.0          # the criterion
+# OURS (2026-11-30): ascending 15, 17.5, 20 dB HL at each frequency, stopping at the first level
+# passed, so the lowest level passed stays at or below 20 dB HL even if the ear simulator later
+# shows the chain was up to 5 dB louder than the provisional scale. A clear listener passes 15 dB HL
+# on its first two tones, so the screen is no longer than one at 20 dB HL alone.
+SCREEN_LEVELS_DB_HL = (15.0, 17.5, 20.0)
+SCREEN_NEED = 2                    # OURS: responses needed at the screening level (BSA 6.7's "a minimum
+SCREEN_MAX_TONES = 3               # of two responses"), out of at most this many tones
 
 # ---- OURS: automatic scoring --------------------------------------------------------------------
 RESPONSE_FROM_S = 0.15             # a press counts from 150 ms after onset (faster = anticipation)
