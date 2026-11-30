@@ -117,7 +117,8 @@ def test_simulated_session_and_analysis(tmp_path):
     assert figure(tmp_path / "s", s).exists()
 
 
-def test_app_runs_with_a_robot(tmp_path):
+@pytest.mark.parametrize("pause_key", ["p", "space"])
+def test_app_runs_with_a_robot(tmp_path, pause_key):
     pytest.importorskip("PySide6")
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6 import QtCore, QtGui, QtWidgets
@@ -164,7 +165,7 @@ def test_app_runs_with_a_robot(tmp_path):
             press(r.action.keys[0] if r.action.keys[0] in keys else "space")
         elif s == "playing" and r.play.trial.phase == "main" and not st["paused"]:
             st["paused"] = 1
-            press("p")
+            press(pause_key)
         elif s == "respond" and st["last"] is not r.play:
             if not st["three"]:
                 st["three"] = 1
@@ -212,3 +213,43 @@ def test_pointer_shows_on_the_questionnaire_only(tmp_path):
         assert QtWidgets.QApplication.overrideCursor().shape() == Qt.CursorShape.BlankCursor
     finally:
         app.restoreOverrideCursor()
+
+
+def test_persian_keyboard_answers_still_count():
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtCore, QtGui, QtWidgets
+    from PySide6.QtCore import Qt
+    from tcmr.app import ANSWER, key_name
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    for txt, want in (("\u06f1", "1"), ("\u06f2", "2"), ("\u06f3", "3"), ("\u0662", "2")):
+        ev = QtGui.QKeyEvent(QtCore.QEvent.Type.KeyPress, 0, Qt.KeyboardModifier.NoModifier, txt)
+        assert key_name(ev) == want and want in ANSWER
+
+
+def test_form_refuses_persian_and_calls_the_experimenter():
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtCore, QtGui, QtWidgets
+    from PySide6.QtCore import Qt
+    from tsync.ui import FormPage, PERSIAN_MSG
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    f = FormPage()
+    f.build("t", "b", [{"name": "note", "label": "Note", "type": "text"},
+                       {"name": "age", "label": "Age", "type": "int", "min": 18}], 800)
+    seen = []
+    f.persian.connect(seen.append)
+    ed = f.widgets["note"]
+
+    def key(w, txt):
+        QtWidgets.QApplication.sendEvent(w, QtGui.QKeyEvent(QtCore.QEvent.Type.KeyPress, 0,
+                                                            Qt.KeyboardModifier.NoModifier, txt))
+    key(ed, "\u0633")                                   # Persian letter: not written
+    assert ed.text() == "" and f.error.text() == PERSIAN_MSG and "101" in PERSIAN_MSG and seen
+    key(f.widgets["age"], "\u06f2")                     # Persian digit in a number box
+    assert len(seen) == 2
+    key(ed, "a")
+    assert ed.text() == "a"
+    ed.setText("\u0633")                                # pasted: refused at Enter
+    f.widgets["age"].setValue(25)
+    assert not f.try_submit() and f.error.text() == PERSIAN_MSG

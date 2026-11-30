@@ -62,7 +62,7 @@ def test_fewer_than_six_right_stops_the_session_after_the_practice(tmp_path):
     folder, meta, rows = _session(tmp_path, "fail", SMALL, Scripted(5))
     assert [r["phase"] for r in rows] == ["example"] * 2 + ["practice"] * 8      # nothing after it
     assert meta["status"] == "practice_failed"
-    assert meta["practice"] == {"correct": 5, "trials": 8, "needed": 6, "passed": False}
+    assert meta["practice"] == {"correct": 5, "trials": 8, "needed": 6, "passed": False, "rounds": [5]}
     events = [e["event"] for e in read_jsonl(folder / "events.jsonl")]
     assert "practice_gate" in events
     s = summarize(folder)
@@ -75,7 +75,7 @@ def test_fewer_than_six_right_stops_the_session_after_the_practice(tmp_path):
 def test_six_right_goes_on_to_the_main_part(tmp_path):
     folder, meta, rows = _session(tmp_path, "pass", SMALL, Scripted(6))
     assert meta["status"] == "complete"
-    assert meta["practice"] == {"correct": 6, "trials": 8, "needed": 6, "passed": True}
+    assert meta["practice"] == {"correct": 6, "trials": 8, "needed": 6, "passed": True, "rounds": [6]}
     assert sum(r["phase"] == "main" and r["status"] == "ok" for r in rows) == 22
     s = summarize(folder)
     assert s["practice_gate_passed"] is True

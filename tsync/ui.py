@@ -8,6 +8,7 @@ plus a word (never colour alone). All sizes scale with the screen height.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import re
 from typing import List, Optional, Sequence, Tuple
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -273,8 +274,13 @@ QComboBox QAbstractItemView {{ background: {C['panel']}; color: {C['text']};
 """
 
 
+PERSIAN = re.compile("[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")
+PERSIAN_MSG = "Please call the experimenter (code 101)."
+
+
 class FormPage(QtWidgets.QWidget):
     submitted = QtCore.Signal(dict)
+    persian = QtCore.Signal(str)        # a Persian character was typed (and not written)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -331,6 +337,7 @@ class FormPage(QtWidgets.QWidget):
             wdg.setFont(fnt)
             wdg.setMinimumWidth(int(36 * u))
             self.widgets[f["name"]] = wdg
+            wdg.installEventFilter(self)
             form.addRow(lab, wdg)
         lay.addLayout(form)
         self.error = QtWidgets.QLabel("")
@@ -365,8 +372,19 @@ class FormPage(QtWidgets.QWidget):
             vals[f["name"]] = v
         return vals, missing
 
+    def eventFilter(self, obj, ev) -> bool:
+        """Persian characters never reach a field: the key is dropped and the experimenter called."""
+        if ev.type() == QtCore.QEvent.Type.KeyPress and PERSIAN.search(ev.text() or ""):
+            self.error.setText(PERSIAN_MSG)
+            self.persian.emit(ev.text())
+            return True
+        return super().eventFilter(obj, ev)
+
     def try_submit(self) -> bool:
         vals, missing = self.values()
+        if any(isinstance(v, str) and PERSIAN.search(v) for v in vals.values()):
+            self.error.setText(PERSIAN_MSG)       # pasted text
+            return False
         if missing:
             self.error.setText("Please answer: " + "; ".join(missing))
             return False

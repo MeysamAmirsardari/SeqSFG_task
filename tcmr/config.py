@@ -61,7 +61,11 @@ ARRANGEMENTS: Dict[str, Tuple[int, ...]] = {
 PATTERNS = ("frozen", "reordered")        # drawn per interval (frozen) or per repetition
 FLANK_SLOTS = (-2, -1, 1, 2)
 NEW_DEFAULTS = {"lead_ms": None,           # fields added after sessions were recorded: left out of
-                "practice_min_correct": 0}  # the hash at these values, so old hashes stay the same
+                "practice_min_correct": 0,  # the hash at these values, so old hashes stay the same
+                "example_db": 80.0,
+                "warmup_levels_db": (),
+                "practice_reruns": 0,
+                "practice_override": False}
 
 
 class ConfigError(ValueError):
@@ -131,6 +135,12 @@ class Config:
 
     # ---- practice and ratings ------------------------------------------------------------------
     practice_levels_db: Tuple[float, ...] = (80.0, 80.0, 78.0, 78.0, 75.0, 75.0, 72.0, 72.0)
+    example_db: float = 80.0              # tone level of the two labelled examples (2026-11-30)
+    warmup_levels_db: Tuple[float, ...] = ()   # training trials with feedback before the scored
+                                          # practice; they never count (2026-11-30)
+    practice_reruns: int = 0              # extra tries at the scored practice, each only if the
+                                          # experimenter allows it (Enter) (2026-11-30)
+    practice_override: bool = False       # the experimenter may start the main part anyway (C)
     practice_min_correct: int = 0         # the practice gate: with fewer correct practice trials
                                           # than this the session stops before the main part
                                           # (0: no gate, as in every session before 2026-11-15)
@@ -251,8 +261,14 @@ def validate(cfg: Config) -> Config:
                               f"{need:g} ms lead")
     if cfg.burst_level not in ("natural", "equalised"):
         raise ConfigError("burst_level must be natural or equalised")
+    if not 0 <= cfg.practice_reruns <= 5:
+        raise ConfigError("practice_reruns must lie between 0 and 5")
     if not 0 <= cfg.practice_min_correct <= len(cfg.practice_levels_db):
         raise ConfigError("practice_min_correct must lie between 0 and the number of practice trials")
+    if any(not cfg.min_db <= x <= cfg.max_db for x in cfg.warmup_levels_db):
+        raise ConfigError("a warm-up level outside the level range")
+    if not cfg.min_db <= cfg.example_db <= cfg.max_db:
+        raise ConfigError("example level outside the level range")
     if not cfg.min_db <= cfg.start_db <= cfg.max_db:
         raise ConfigError("start level outside the level range")
     if len(cfg.steps_db) != len(cfg.step_change_after) + 1:

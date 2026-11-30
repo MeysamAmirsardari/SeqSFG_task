@@ -46,11 +46,15 @@ def planned(cfg: Config, seed: int, attempts=(0, 1)) -> List[dict]:
     r0 = next(c for c in conds if c.envelope == "rand" and c.dt_ms == 0)
     out = []
     for i, (c, iv) in enumerate(((co0, 2), (r0, 3))):
-        out.append(dict(phase="example", cond=c, levels=(80.0,), seed=(seed, 1, i, 0), n=3,
+        out.append(dict(phase="example", cond=c, levels=(cfg.example_db,), seed=(seed, 1, i, 0), n=3,
                         signal=iv, orders=None))
-    for i, lvl in enumerate(cfg.practice_levels_db):
-        out.append(dict(phase="practice", cond=co0 if i % 2 == 0 else r0, levels=(lvl,),
-                        seed=(seed, 2, i, 0), n=3, signal=None, orders=None))
+    for i, lvl in enumerate(cfg.warmup_levels_db):
+        out.append(dict(phase="warmup", cond=co0 if i % 2 == 0 else r0, levels=(lvl,),
+                        seed=(seed, 3, i, 0), n=3, signal=None, orders=None))
+    for rnd in range(1 + int(cfg.practice_reruns)):
+        for i, lvl in enumerate(cfg.practice_levels_db):
+            out.append(dict(phase="practice", cond=co0 if i % 2 == 0 else r0, levels=(lvl,),
+                            seed=(seed, 2, rnd * 100 + i, 0), n=3, signal=None, orders=None))
     for t in make_tracks(cfg):
         for k in range(cfg.trials_per_track):
             for a in attempts:

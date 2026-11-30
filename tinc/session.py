@@ -38,13 +38,13 @@ T = {
                "does not. After each sequence, say whether that happened.\n\n"
                "← or 1 = No       → or 2 = Yes\n\n"
                "You will see whether you were right. When you are not sure, guess. "
-               "Press P at any time to pause."),
+               "Press Space or P at any time to pause."),
     "intro2_independent": ("Your task",
                "In half of the sequences, ONE high tone is louder than the other high tones. "
                "After each sequence, say whether that happened.\n\n"
                "← or 1 = No       → or 2 = Yes\n\n"
                "You will see whether you were right. When you are not sure, guess. "
-               "Press P at any time to pause."),
+               "Press Space or P at any time to pause."),
     "examples": ("Four examples", "Two with the change and two without. Each is labelled after it "
                  "plays."),
     "practice": ("Practice", "{n} practice trials with feedback."),

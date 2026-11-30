@@ -145,6 +145,9 @@ def cmd_design(a):
         else:
             print(f"  {c.name:<20} x{c.tracks}  offsets {off} ms, smallest gap before the final "
                   f"burst {gap:g} ms")
+    if cfg.warmup_levels_db:
+        print(f"training: {len(cfg.warmup_levels_db)} trials at "
+              f"{', '.join(f'{v:g}' for v in cfg.warmup_levels_db)} dB, with feedback, never scored")
     lv = ", ".join(f"{v:g}" for v in cfg.practice_levels_db)
     gate = (f"; gate: at least {cfg.practice_min_correct} correct, otherwise the session stops there"
             if cfg.practice_min_correct else "; no gate")

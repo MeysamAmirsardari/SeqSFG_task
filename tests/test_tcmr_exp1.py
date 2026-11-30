@@ -83,3 +83,98 @@ def test_several_seeds_are_checked_in_parallel_and_each_is_handed_out_once(tmp_p
     assert seed_users(data, tiny, 11) == [("A01", used)]
     assert next_seed(data, tiny, "uncalibrated") == 12
     assert seed_users(data, EXP1, 11) == []                          # other presets keep their own
+
+
+def test_exp1b_is_exp1_with_a_gentler_start():
+    """2026-11-30: the listener found the 80-dB examples and practice uncomfortable. exp1b lowers
+    only them (examples 76, practice 76 -> 70); the main tracks are exp1's (start 75, range 20-85)."""
+    b = validate(Config.load(CONFIGS / "tcmr_exp1b.json"))
+    assert b.hash() == "f57d9da77f06a478" and EXP1.hash() == "a5099394bbce529d"
+    assert {k for k in EXP1.to_dict() if getattr(EXP1, k) != getattr(b, k)} == \
+        {"name", "practice_levels_db", "example_db"}
+    assert b.example_db == 76.0 and b.practice_levels_db == (76.0, 76.0, 74.0, 74.0, 72.0, 72.0, 70.0, 70.0)
+    assert (b.start_db, b.min_db, b.max_db, b.practice_min_correct) == (75.0, 20.0, 85.0, 6)
+
+
+def test_exp1c_trains_ten_trials_before_the_scored_practice(tmp_path):
+    c = validate(Config.load(CONFIGS / "tcmr_exp1c.json"))
+    assert c.hash() == "88f99b787a2fba3e" and c.practice_reruns == 2 and c.practice_override
+    assert len(c.warmup_levels_db) == 10 and len(c.practice_levels_db) == 8 and c.practice_min_correct == 6
+    w = Writer(tmp_path / "s", {"config": c.to_dict(), "code": "T1", "session_seed": 5})
+    # a listener who gets every training trial wrong and every practice trial right passes the gate
+    sl = SimListener({k: 60.0 for k in [x.name for x in c.condition_list()]})
+    exp = Experiment(c, w, 5)
+    gen = exp.script()
+    act = next(gen)
+    n = {"warmup": 0, "practice": 0}
+    while True:
+        try:
+            from tcmr.session import Play, Result
+            if isinstance(act, Play):
+                ph = act.trial.phase
+                if ph in n:
+                    n[ph] += 1
+                right = act.trial.signal_interval if ph != "warmup" else (act.trial.signal_interval % 3) + 1
+                act = gen.send(Result(status="ok", response=right, rt_ms=500.0))
+                if ph == "main":
+                    break
+            else:
+                act = gen.send({"values": {}} if getattr(act, "kind", "") == "form" else None)
+        except StopIteration:
+            break
+    assert n == {"warmup": 10, "practice": 8}
+    assert w.meta["practice"]["correct"] == 8 and w.meta["practice"]["passed"]
+
+
+
+def _drive(c, tmp_path, answer, screen_key="return"):
+    """Run a session script up to the first main trial; answer(phase, round_index, signal) -> response."""
+    from tcmr.session import Play, Result
+    w = Writer(tmp_path / "s", {"config": c.to_dict(), "code": "T1", "session_seed": 5})
+    exp = Experiment(c, w, 5)
+    gen = exp.script()
+    act, seen = next(gen), []
+    try:
+        while True:
+            if isinstance(act, Play):
+                ph = act.trial.phase
+                if ph == "main":
+                    break
+                seen.append(ph)
+                ix = act.trial.seed[2] if ph == "practice" else 0
+                act = gen.send(Result(status="ok", response=answer(ph, ix, act.trial.signal_interval), rt_ms=500.0))
+            else:
+                kind, name = getattr(act, "kind", ""), getattr(act, "name", "")
+                act = gen.send({"values": {}} if kind == "form" else
+                               {"key": screen_key} if name == "practice_again" else None)
+    except StopIteration:
+        pass
+    return w, seen
+
+
+def test_exp1c_practice_reruns_need_the_experimenter(tmp_path):
+    c = validate(Config.load(CONFIGS / "tcmr_exp1c.json"))
+    wrong = lambda s: (s % 3) + 1
+    # fails round 0 and 1, passes round 2 (the second re-run)
+    ans = lambda ph, ix, s: wrong(s) if ph == "warmup" or (ph == "practice" and ix < 200) else s
+    w, seen = _drive(c, tmp_path / "a", ans)
+    assert seen.count("practice") == 24 and w.meta["practice"]["rounds"] == [0, 0, 8]
+    assert w.meta["practice"]["passed"]
+    # fails every round: after two re-runs the session stops at the gate
+    w, seen = _drive(c, tmp_path / "b", lambda ph, ix, s: wrong(s))
+    assert seen.count("practice") == 24 and w.meta["status"] == "practice_failed"
+    # the experimenter declines the re-run: stops after the first round
+    w, seen = _drive(c, tmp_path / "c", lambda ph, ix, s: wrong(s), screen_key="q")
+    assert seen.count("practice") == 8 and w.meta["status"] == "practice_failed"
+
+
+
+def test_exp1c_experimenter_can_start_the_main_part_anyway(tmp_path):
+    from tcmr.analysis import summarize
+    c = validate(Config.load(CONFIGS / "tcmr_exp1c.json"))
+    wrong = lambda ph, ix, s: (s % 3) + 1
+    w, seen = _drive(c, tmp_path / "a", wrong, screen_key="c")          # C at the first re-run prompt
+    assert seen.count("practice") == 8 and w.meta["practice"]["overridden"]
+    assert w.meta.get("status") != "practice_failed"
+    w2, seen2 = _drive(c, tmp_path / "b", wrong, screen_key="return")   # two re-runs, then the last prompt
+    assert seen2.count("practice") == 24

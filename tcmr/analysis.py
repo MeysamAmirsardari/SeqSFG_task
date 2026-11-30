@@ -133,7 +133,9 @@ def summarize(folder: Path) -> dict:
     for r in rows:
         if r["phase"] == "rating" and r["status"] == "ok":
             ratings.setdefault(f"{r['arrangement']}_{r['dt_ms']:g}", []).append(r["rating"])
-    prac = [r for r in rows if r["phase"] == "practice" and r["status"] == "ok"]
+    from .session import last_practice_round
+    prac = last_practice_round(rows)
+    n_rounds = len({int(r["index"]) // 100 for r in rows if r["phase"] == "practice" and r["status"] == "ok"})
     n_right = sum(bool(r["correct"]) for r in prac)
     flags = []
     planned = cfg.n_tracks * cfg.trials_per_track
@@ -142,7 +144,11 @@ def summarize(folder: Path) -> dict:
                      f"{planned} main trials")
     need = int(cfg.practice_min_correct)
     gate = None if need == 0 else bool(len(prac) >= len(cfg.practice_levels_db) and n_right >= need)
-    if gate is False:
+    overridden = bool((meta.get("practice") or {}).get("overridden"))
+    if gate is False and overridden:
+        flags.append(f"practice gate NOT passed ({n_right} of {len(prac)} correct, {need} needed): the "
+                     f"experimenter started the main part anyway; report this listener separately")
+    elif gate is False:
         flags.append(f"practice gate not passed: {n_right} of {len(prac)} correct ({need} needed)")
     for k, n in at_ceiling.items():
         flags.append(f"{k} is at ceiling: the rule asked for more than {cfg.max_db:g} dB on {n} "
@@ -172,7 +178,7 @@ def summarize(folder: Path) -> dict:
            "slope_sigma_db": f["sigma_db"], "reversal_thresholds_db": rev, "cmr_db": cmr, "cmr_vs_band_alone_db": cmr_ref, "thresholds_by_band_db": by_band,
            "contrasts_db": contrasts,
            "ratings_mean": {k: float(np.mean(v)) for k, v in ratings.items()},
-           "practice_correct": f"{n_right}/{len(prac)}", "practice_gate_passed": gate,
+           "practice_correct": f"{n_right}/{len(prac)}" + (f" (round {n_rounds})" if n_rounds > 1 else ""), "practice_gate_passed": gate,
            "main_trials": [len(main), planned], "max_db": cfg.max_db,
            "calls_above_max": calls, "at_ceiling": sorted(at_ceiling),
            "censored_at_max": {k: float(v) for k, v in censored.items()},

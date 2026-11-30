@@ -61,7 +61,8 @@ class YesNoRunner(Runner):
                 and self.play.mode == "yesno" and not e.isAutoRepeat():
             k = key_name(e)
             if k in YESNO:
-                self.keys.append({"key": k, "t_perf": time.perf_counter(), "state": self.state})
+                self.keys.append({"key": k, "t_perf": time.perf_counter(), "state": self.state,
+                                  "text": e.text(), "qt_key": int(e.key()), "vk": int(e.nativeVirtualKey())})
                 self._answer(YESNO[k], time.perf_counter())
                 return
             if k in ("3", "down"):                 # not an answer here

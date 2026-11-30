@@ -1,7 +1,7 @@
 """The booth app for tcmr: full-screen, three boxes that light up with the three sounds.
 
 Reuses tsync's audio engine (one stream, sample-scheduled onsets, DAC stamps), its questionnaire
-form and its colours. Keys: 1/2/3 or left/down/right arrows to answer, 1-5 for ratings, P to pause
+form and its colours. Keys: 1/2/3 or left/down/right arrows to answer, 1-5 for ratings, P or Space to pause
 (the trial is played again later), Esc for the experimenter menu (Q saves and quits). Before every
 trial the system volume is read in a worker thread; if it differs from the session's starting
 value, or the output is muted or stalled, the trial is not played and the experimenter is called.
@@ -25,7 +25,7 @@ from .session import Play, Result, Screen
 
 MAC = {18: "1", 19: "2", 20: "3", 21: "4", 23: "5", 83: "1", 84: "2", 85: "3", 86: "4", 87: "5",
        123: "left", 125: "down", 124: "right", 49: "space", 36: "return", 76: "return",
-       53: "escape", 35: "p", 12: "q"}
+       53: "escape", 35: "p", 12: "q", 8: "c"}
 QTK = {Qt.Key.Key_Left: "left", Qt.Key.Key_Down: "down", Qt.Key.Key_Right: "right",
        Qt.Key.Key_Space: "space", Qt.Key.Key_Return: "return", Qt.Key.Key_Enter: "return",
        Qt.Key.Key_Escape: "escape"}
@@ -171,6 +171,7 @@ class Runner(QtCore.QObject):
         self.view = {}
         win.runner = self
         win.form.submitted.connect(self._form_done)
+        win.form.persian.connect(lambda txt: self.exp.w.event("form_persian_key", text=txt, code=101))
 
     def start(self):
         self._advance(None)
@@ -373,8 +374,9 @@ class Runner(QtCore.QObject):
     def on_key(self, e):
         t = time.perf_counter()
         k = key_name(e)
-        self.keys.append({"key": k, "t_perf": t, "state": self.state}) if hasattr(self, "keys") \
-            else None
+        if hasattr(self, "keys"):                # the raw key too, so a layout can be mapped later
+            self.keys.append({"key": k, "t_perf": t, "state": self.state, "text": e.text(),
+                              "qt_key": int(e.key()), "vk": int(e.nativeVirtualKey())})
         if e.isAutoRepeat():
             return
         st = self.state
@@ -403,6 +405,9 @@ class Runner(QtCore.QObject):
             return
         if k == "p" and st != "form":
             self._interrupt("pause")
+            return
+        if k == "space" and st in ("prepare", "playing", "respond", "rate", "tail"):
+            self._interrupt("pause")             # Space pauses during a trial too
             return
         if st == "blocked" and k == "space":
             self._paint(overlay=None)

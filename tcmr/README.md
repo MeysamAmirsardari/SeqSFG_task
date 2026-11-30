@@ -120,6 +120,22 @@ Preset `tcmr_exp1` (hash `a5099394bbce529d`). It is plan C with three changes, a
 - The fit stays within about 2 dB up to a true threshold of 86 dB and loses precision above it. So a fitted threshold above 85 dB is **entered as 85 dB, a lower bound**, with the fitted value kept beside it; CMR and contrasts that use it are bounds.
 - `analyze` flags both, and the session figure marks the track.
 
+**`tcmr_exp1b` (2026-11-30), a gentler start.** As a listener, P00 found the 80-dB examples and practice uncomfortable.
+- **What changed:** `tcmr_exp1b.json` lowers the examples to 76 dB and the practice to 76, 76, 74, 74, 72, 72, 70, 70 dB. The new field `example_db` is 80 in exp1.
+- **What did not:** the main tracks are exp1's (start 75 dB as in Christiansen & Oxenham 2014, range 20–85 dB), and so is the 6-of-8 gate.
+- **Hashes:** exp1b is `f57d9da77f06a478`; exp1 keeps `a5099394bbce529d`.
+- **The cost:** the gate is harder for listeners with high random-band thresholds. The chance of passing (6 of 8), with CMR 2–5 dB, at random-band thresholds of 70 / 72 / 74 / 76 dB: exp1 0.99 / 0.97–0.99 / 0.89–0.95 / 0.70–0.83; exp1b 0.95–0.97 / 0.81–0.90 / 0.55–0.72 / 0.29–0.47. P00's random thresholds were 60–70 dB.
+- **In the pilots:** watch random-band thresholds above about 72 dB.
+- **Seeds:** 20261201–20261226 and the spare 20261299 passed `check` under exp1b.
+
+**`tcmr_exp1c` (2026-11-30), training before the gate.** S102 failed the 6-of-8 gate twice under exp1b, then passed on a third session.
+- **Training:** exp1c adds 10 trials with feedback, alternating co and rand sync, at 76 (×4), 74 (×4) and 72 (×2) dB. They are logged as phase `warmup` and never scored.
+- **Then:** the 8 practice trials of exp1b, which the gate scores (6 of 8).
+- **Re-runs:** after a failed round the screen asks the experimenter. Enter runs the 8 practice trials once more with new sounds, at most 2 times; Q stops the session. Only the last round counts for the gate. Every round is logged (`practice` rows indexed 0–7, 100–107, 200–207; `meta.practice.rounds`). - **Run anyway:** at every failed-round prompt, and after the last round, the experimenter can press C to start the main part anyway. The session records `practice.overridden` and a `practice_gate_overridden` event, `analyze` flags it, and such a listener is reported separately.
+- **Exclusion:** a listener who fails all three rounds, without an override, is excluded.
+- **Hash:** `88f99b787a2fba3e`. No session was recorded under the earlier exp1c hashes; exp1 and exp1b are unchanged.
+- **Seeds:** 20261201–26 and the spare 20261299, checked under exp1c. Seed use is counted per preset, so `--seed next` starts again at 20261201.
+
 **Seeds.** 20261201 to 20261226 have passed `check` under the present hash (26 seeds: 2 pilots and 24 listeners).
 - `run --seed next` takes the lowest checked seed that no session of this preset has used yet.
 - A seed another listener already used is refused. A session stopped at the gate has used its seed too.

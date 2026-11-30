@@ -146,10 +146,21 @@ T = {
                "Press 1, 2 or 3 (or ← ↓ →) for the sound with the beep. After each "
                "answer you will see whether it was right.\n\nThe beep gets quieter when you are "
                "right and louder when you are wrong, so many trials will be hard. When you are not "
-               "sure, guess. Press P at any time to pause."),
+               "sure, guess. Press Space or P at any time to pause."),
     "examples": ("Two examples", "Listen: the beep is easy to hear in these. The box with the "
                  "beep is marked after each example."),
     "practice": ("Practice", "Eight practice trials. Answer with 1, 2 or 3."),
+    "warmup": ("Training", "{n} training trials with feedback, to get used to the sounds. They do not "
+               "count. Answer with 1, 2 or 3."),
+    "practice_after_warmup": ("Practice", "Now eight practice trials. Answer with 1, 2 or 3."),
+    "practice_again": ("Practice", "That practice did not go well enough yet.\n\nExperimenter: press "
+                       "Enter to run the eight practice trials once more ({left} left), or Q to stop."),
+    "practice_again_override": ("Practice", "That practice did not go well enough yet.\n\nExperimenter: "
+                                "press Enter to run the eight practice trials once more ({left} left), "
+                                "C to start the main part anyway, or Q to stop."),
+    "practice_override": ("Practice", "That practice did not go well enough.\n\nExperimenter: press C to "
+                          "start the main part anyway, or Q to stop."),
+    "practice_rerun": ("Practice again", "Eight practice trials, once more. Answer with 1, 2 or 3."),
     "main": ("The main part", "About {minutes} minutes, with {breaks} short breaks."),
     "rest": ("Short break", "Take a moment. Press Space when you are ready."),
     "rate": ("Last part: how did the noise sound?",
@@ -180,10 +191,23 @@ def order_plan(cfg: Config, seed: int, n_intervals: int = 3) -> Dict[int, List[l
     return plan
 
 
+PRACTICE_ROUND = 100      # practice trial index = round x 100 + trial (round 0, then re-runs 1, 2, ...)
+
+
+def last_practice_round(rows) -> list:
+    """The valid practice trials of the last round run (a re-run replaces the round before it)."""
+    ok = [r for r in rows if r["phase"] == "practice" and r["status"] == "ok"]
+    if not ok:
+        return ok
+    rnd = lambda r: int(r["index"]) // PRACTICE_ROUND
+    last = max(rnd(r) for r in ok)
+    return [r for r in ok if rnd(r) == last]
+
+
 def practice_state(cfg: Config, rows) -> dict:
     """The practice block as it stands in a log: valid trials done, how many were right, and
-    whether the gate is passed (always, when the configuration has none)."""
-    ok = [r for r in rows if r["phase"] == "practice" and r["status"] == "ok"]
+    whether the gate is passed (always, when the configuration has none). Only the last round counts."""
+    ok = last_practice_round(rows)
     n, need = len(cfg.practice_levels_db), int(cfg.practice_min_correct)
     right = sum(bool(r["correct"]) for r in ok)
     return {"correct": right, "trials": len(ok), "planned": n, "needed": need,
@@ -196,7 +220,7 @@ def resume_blocked(cfg: Config, meta: dict, rows) -> str:
     if meta.get("status") == "complete":
         return "this session is complete"
     st = practice_state(cfg, rows)
-    if st["passed"]:
+    if st["passed"] or (meta.get("practice") or {}).get("overridden"):
         return ""
     if st["trials"] < st["planned"]:
         return (f"this session ended before the practice was finished ({st['trials']} of "
@@ -229,7 +253,8 @@ class Experiment:
         self.rated = 0
         self.first_attempt = 0             # attempt number of the first main trial after a resume
         self.resumed = resume_rows is not None
-        if self.resumed and not practice_state(cfg, resume_rows)["passed"]:
+        overridden = bool(((getattr(writer, "meta", None) or {}).get("practice") or {}).get("overridden"))
+        if self.resumed and not practice_state(cfg, resume_rows)["passed"] and not overridden:
             raise ValueError("the practice gate was not passed in this session: it cannot be resumed")
         if resume_rows:
             per: Dict[int, List[bool]] = {}
@@ -305,24 +330,60 @@ class Experiment:
                 yield Screen(k, *T[k], min_s=1.5 if k != "examples" else 0)
             for i, (c, iv) in enumerate(((co0, 2), (r0, 3))):
                 make = lambda a, i=i, c=c, iv=iv: self._play(
-                    "example", c, 80.0, (self.seed, 1, i, a), mode="listen", label="Example",
+                    "example", c, cfg.example_db, (self.seed, 1, i, a), mode="listen", label="Example",
                     signal_interval=iv, caption=f"The beep was in sound {iv}")
                 play, res, att = yield from self._until_ok(make, lambda p, r, a: self._log(p, r, i, a))
                 self._log(play, res, i, att)
-            yield Screen("practice", *T["practice"])
-            right = 0
-            for i, lvl in enumerate(cfg.practice_levels_db):
-                c = co0 if i % 2 == 0 else r0
-                make = lambda a, i=i, c=c, lvl=lvl: self._play(
-                    "practice", c, lvl, (self.seed, 2, i, a), label=f"Practice {i + 1} of "
-                    f"{len(cfg.practice_levels_db)}", progress=(i + 1) / len(cfg.practice_levels_db))
-                play, res, att = yield from self._until_ok(make, lambda p, r, a: self._log(p, r, i, a))
-                right += bool(self._log(play, res, i, att))
+            if cfg.warmup_levels_db:                # training: feedback, never scored
+                nw = len(cfg.warmup_levels_db)
+                yield Screen("warmup", T["warmup"][0], T["warmup"][1].format(n=nw))
+                for i, lvl in enumerate(cfg.warmup_levels_db):
+                    c = co0 if i % 2 == 0 else r0
+                    make = lambda a, i=i, c=c, lvl=lvl: self._play(
+                        "warmup", c, lvl, (self.seed, 3, i, a), label=f"Training {i + 1} of {nw}",
+                        progress=(i + 1) / nw)
+                    play, res, att = yield from self._until_ok(make, lambda p, r, a: self._log(p, r, i, a))
+                    self._log(play, res, i, att)
+            yield Screen("practice", *T["practice_after_warmup" if cfg.warmup_levels_db else "practice"])
             need = int(cfg.practice_min_correct)
+            rounds, override = [], False
+            for rnd in range(1 + int(cfg.practice_reruns)):
+                if rnd:
+                    left = int(cfg.practice_reruns) - rnd + 1
+                    k = "practice_again_override" if cfg.practice_override else "practice_again"
+                    keys = ("return", "c", "q") if cfg.practice_override else ("return", "q")
+                    ans = yield Screen("practice_again", T[k][0], T[k][1].format(left=left), keys, min_s=1.0)
+                    key = (ans or {}).get("key")
+                    if key == "c":
+                        override = True
+                        break
+                    if key != "return":
+                        self.w.event("practice_rerun_declined", round=rnd)
+                        break
+                    self.w.event("practice_rerun", round=rnd)
+                    yield Screen("practice_rerun", *T["practice_rerun"])
+                right = 0
+                for i, lvl in enumerate(cfg.practice_levels_db):
+                    c = co0 if i % 2 == 0 else r0
+                    ix = rnd * PRACTICE_ROUND + i
+                    make = lambda a, ix=ix, i=i, c=c, lvl=lvl: self._play(
+                        "practice", c, lvl, (self.seed, 2, ix, a), label=f"Practice {i + 1} of "
+                        f"{len(cfg.practice_levels_db)}", progress=(i + 1) / len(cfg.practice_levels_db))
+                    play, res, att = yield from self._until_ok(make, lambda p, r, a, ix=ix: self._log(p, r, ix, a))
+                    right += bool(self._log(play, res, ix, att))
+                rounds.append(right)
+                if right >= need:
+                    break
+            if right < need and cfg.practice_override and not override and len(rounds) == 1 + int(cfg.practice_reruns):
+                ans = yield Screen("practice_override", *T["practice_override"], ("c", "q"), min_s=1.0)
+                override = (ans or {}).get("key") == "c"
             self.w.meta["practice"] = {"correct": right, "trials": len(cfg.practice_levels_db),
-                                       "needed": need, "passed": right >= need}
+                                       "needed": need, "passed": right >= need, "rounds": rounds}
+            if override:
+                self.w.meta["practice"]["overridden"] = True
+                self.w.event("practice_gate_overridden", correct=right, needed=need, rounds=rounds)
             self.w.save()
-            if right < need:                       # the gate: no main part for this listener
+            if right < need and not override:      # the gate: no main part for this listener
                 self.w.event("practice_gate", correct=right, needed=need)
                 self.w.close("practice_failed")
                 yield Screen("stopped", *T["stopped"], ("escape",), "end")
