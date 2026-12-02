@@ -25,12 +25,15 @@ from tcmr.procedure import GUESS, Track, _p, fit
 from tsync.logbook import read_jsonl
 
 
-def load(folder):
+def load(folder, keep=1.0):
+    """keep < 1: only the first fraction of the session's main trials (a sensitivity check)."""
     meta = json.loads((folder / "session.json").read_text())
     rows = [r["row"] for r in read_jsonl(folder / "trials.jsonl")]
+    main = [r for r in rows if r["phase"] == "main" and r["status"] == "ok"]
+    main = main[:int(round(len(main) * keep))]
     data = {}
-    for r in rows:
-        if r["phase"] == "main" and r["status"] == "ok":
+    for r in main:
+        if True:
             L, C = data.setdefault(r["condition"], ([], []))
             L.append(r["level_db"]); C.append(bool(r["correct"]))
     return meta, Config.from_dict(meta["config"]), data
@@ -67,11 +70,18 @@ def one_rep(args):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("folders", type=Path, nargs="+")
+    ap.add_argument("folders", nargs="+",
+                    help="session folders; FOLDER:0.9 keeps only the first 90%% of that session's main trials")
     ap.add_argument("--out", type=Path, required=True, help="output stem, e.g. figures/tcmr/pooled_P00")
     ap.add_argument("--reps", type=int, default=1000)
+    ap.add_argument("--ylim", type=float, nargs=2, metavar=("LO", "HI"),
+                    help="fixed CMR axis, to compare figures (e.g. with and without a listener)")
     a = ap.parse_args()
-    S = [load(f) for f in a.folders]
+    spec = [(Path(f.rsplit(":", 1)[0]), float(f.rsplit(":", 1)[1])) if ":" in f else (Path(f), 1.0)
+            for f in a.folders]
+    a.folders = [f for f, _ in spec]
+    S = [load(f, k) for f, k in spec]
+    trimmed = [f"{s[0]['code']} first {k:.0%}" for s, (_, k) in zip(S, spec) if k < 1]
     cfgs = [s[1] for s in S]
     pooled = merge([s[2] for s in S])
     f0 = fit(pooled, lapse=cfgs[0].lapse)
@@ -103,10 +113,13 @@ if __name__ == "__main__":
                          "axes.spines.top": False, "axes.spines.right": False,
                          "pdf.fonttype": 42, "svg.fonttype": "none"})
     INK, ACC, GREY = "#1f2933", "#2f5d8a", "#8a96a3"
-    SESS = ["#7fa7c9", "#5e8c6a", "#a08cb8", "#c9a227"]
-    fig, ax = plt.subplots(figsize=(4.2, 3.3))
+    SESS = ["#7fa7c9", "#5e8c6a", "#a08cb8", "#c9a227", "#4f6d8f", "#8fb3a3", "#6b5b8a", "#9aa5b1"]
+    SESS = [SESS[j % len(SESS)] for j in range(len(S))]
+    one_preset = len({s[1].name for s in S}) == 1
+    fig, ax = plt.subplots(figsize=(5.0, 3.3))
     for j, (s, T) in enumerate(zip(S, per)):
-        lab = f"{s[0]['code']} {Path(a.folders[j]).name} ({s[1].name})"
+        sess = Path(a.folders[j]).name.replace("tcmr_session_", "session ").replace("session 0", "session ")
+        lab = f"{s[0]['code']}, {sess}" + ("" if one_preset else f" ({s[1].name})")
         ys = [cmr(T, st) for st in steps]
         ax.plot(x + (j - (len(S) - 1) / 2) * 0.12, ys, "-", color=SESS[j], lw=0.9, alpha=0.9)
         ax.plot(x + (j - (len(S) - 1) / 2) * 0.12, ys, "o", ms=3.8, color=SESS[j], label=lab)
@@ -130,14 +143,18 @@ if __name__ == "__main__":
         ticks.append(xc); labels.append(f"{k}\nre-ordered")
         ax.axvline((x[-1] + xc) / 2, color="0.8", lw=0.7, ls=":")
     ax.axhline(0, color="0.55", lw=0.7)
+    if a.ylim:
+        ax.set_ylim(*a.ylim)
     ax.set_xticks(ticks, labels)
     ax.set_xlabel("Onset step between bands, ΔT (ms)")
     ax.set_ylabel("CMR (dB): random − comodulated")
-    ax.set_title(f"{S[0][0]['code']}: sessions pooled", loc="left", fontsize=9.5, color=INK)
-    ax.legend(frameon=False, fontsize=6.5, loc="upper right", handlelength=1.2)
-    fig.text(0.01, 0.005, f"Pooled shared-slope fit over {len(S)} sessions; bars from {a.reps} re-run "
-             f"staircases.\nSmall points: each session alone. Levels uncalibrated.", fontsize=5.6, color="0.45")
-    fig.tight_layout(rect=(0, 0.06, 1, 1))
+    codes = list(dict.fromkeys(str(s[0]["code"]) for s in S))
+    ax.set_title(f"{codes[0]}: sessions pooled" if len(codes) == 1 else
+                 " + ".join(codes) + ": listeners pooled", loc="left", fontsize=9.5, color=INK)
+    ax.legend(frameon=False, fontsize=6.5, loc="upper left", bbox_to_anchor=(1.01, 1.0), handlelength=1.2)
+    fig.text(0.01, 0.005, f"Pooled shared-slope fit over {len(S)} sessions" + (f" ({', '.join(trimmed)} of main trials)" if trimmed else "") + f"; bars from {a.reps} re-run "
+             f"staircases.\nSmall points: each session alone" + (f" (preset {S[0][1].name})" if one_preset else "") + ". Levels uncalibrated.", fontsize=5.6, color="0.45")
+    fig.tight_layout(rect=(0, 0.06, 0.79, 1))
     for ext in ("png", "pdf"):
         fig.savefig(a.out.with_name(a.out.name + f"_cmr.{ext}"), dpi=300)
 
