@@ -27,10 +27,11 @@ JIG_TEXT = (
     "with their own headband at the marked slider position, the cup centred on its outline and at "
     "its marked rotation. Meter: C weighting, slow, Lo range. Never touch the trim pot.")
 SIM_TEXT = (
-    "Ear simulator: IEC 60318-1 with the circumaural (flat-plate) adapter, the cup at the HD 280 "
-    "Pro's own measured headband force (not the HDA 200's 10 N), room 21-25 °C. Class 1 meter, "
-    "Z weighting, checked with its calibrator before and after. Refit the cup between readings. "
-    "Write the simulator, adapter, meter and calibrator with serials in --meter.")
+    "Ear simulator: IEC 60318-1 with the Type 1 (flat-plate) adapter and the 9-10 N weight, as "
+    "for the HDA 200 (ISO 389-8); on a Larson Davis AEC201-A that is its Type 1 plate and 9-10 N "
+    "weight. Room 21-25 °C. Class 1 meter, Z weighting, slow, no microphone correction, checked "
+    "with its calibrator before and after. Refit the cup between readings. Write the simulator, "
+    "adapter, weight, meter and calibrator with serials in --meter.")
 
 
 # ---- the audio side ---------------------------------------------------------------------------------
@@ -97,6 +98,8 @@ def signal_buffer(signal: str, freq: float, cup: str, nominal: float, seconds: f
                   seed: int = 0):
     if signal == "tone":
         return tone(freq, seconds, R.peak_for(nominal), cup)
+    if signal == "crosstalk":                    # the tone in the other cup; `cup` is on the simulator
+        return tone(freq, seconds, R.peak_for(nominal), "right" if cup == "left" else "left")
     rng = np.random.default_rng(seed)
     freqs = R.TCMR_BANDS_HZ if signal == "bands-sum" else (freq,)
     return band_noise(freqs, seconds, 60.0, cup, rng)
@@ -142,7 +145,9 @@ def measure(out: Output, freqs: Sequence[float], cups: Sequence[str], reseats: i
             buf = signal_buffer(signal, f, cup, nominal, seed=i)
             what = {"tone": f"{f:g}-Hz tone at {nominal:.2f} nominal dB",
                     "band": f"{f:g}-Hz noise band at 60 nominal dB (read Leq)",
-                    "bands-sum": "the five tcmr bands at 60 nominal dB each (read Leq)"}[signal]
+                    "bands-sum": "the five tcmr bands at 60 nominal dB each (read Leq)",
+                    "crosstalk": f"CROSSTALK: this cup on the simulator, the {f:g}-Hz tone at "
+                                 f"{nominal:.2f} nominal dB in the OTHER cup (read the leak)"}[signal]
             got = measure_one(out, buf, f"{cup} cup: {what}", reseats, ask, say)
             if not out.volume_unchanged():
                 say("✗ the system volume changed or was muted during the measurement: "
@@ -151,7 +156,7 @@ def measure(out: Output, freqs: Sequence[float], cups: Sequence[str], reseats: i
             recs.append(R.LevelRecord(coupler=coupler, cup=cup,
                                       freq_hz=0.0 if signal == "bands-sum" else R.fkey(f),
                                       readings_db=got, signal=signal,
-                                      test_nominal_db=nominal if signal == "tone" else 60.0,
+                                      test_nominal_db=nominal if signal in ("tone", "crosstalk") else 60.0,
                                       **fields))
     return recs
 
@@ -161,7 +166,12 @@ def _freqs(spec: Sequence[str]) -> List[float]:
         return list(R.DAILY_HZ)
     if list(spec) == ["all"]:
         return list(R.ALL_HZ)
-    return [float(x) for x in spec]
+    out = []
+    for x in spec:                  # "420" is tinc's 420.45 Hz: snap to a frequency the study uses
+        v = float(x)
+        near = [f for f in R.ALL_HZ if abs(f - v) <= 0.01 * f]
+        out.append(near[0] if near else v)
+    return out
 
 
 def _need_rig(root=None) -> R.Rig:
@@ -479,8 +489,11 @@ def cmd_levels(a, ask: Ask = input, say: Say = print, root=None, _pass: int = 1)
     weighting = a.weighting or ("Z" if coupler == "ear-simulator" else "C")
     signal = getattr(a, "signal", "tone") or "tone"
     nominal = R.TEST_NOMINAL_DB if getattr(a, "nominal", None) is None else float(a.nominal)
-    if signal == "tone" and (nominal > R.NOMINAL_MAX_DB or R.peak_for(nominal) > R.MAX_PEAK):
+    if signal in ("tone", "crosstalk") and (nominal > R.NOMINAL_MAX_DB or R.peak_for(nominal) > R.MAX_PEAK):
         say(f"✗ --nominal {nominal:g} is above the {R.NOMINAL_MAX_DB:g}-dB limit")
+        return 2
+    if signal == "bands-sum" and weighting == "A":
+        say("✗ the five-band sum spans 250 Hz to 4 kHz, so an A reading cannot be converted: use Z or C")
         return 2
     freqs = [0.0] if signal == "bands-sum" else _freqs(a.frequencies)
     cups = list(a.cups)
@@ -566,13 +579,22 @@ def cmd_levels(a, ask: Ask = input, say: Say = print, root=None, _pass: int = 1)
     if coupler == "ear-simulator" and standard:
         scale = R.level_scale(R.level_records(root, headphones=fields["headphones"],
                                               volume=fields["volume"]))
-        bad = R.range_problems(scale[0], top) if scale and scale[1] == "ear-simulator" else []
-        if bad:
-            say("\n✗ at this volume the screen and the daily check cannot reach "
-                f"{top:g} dB HL:\n  " + "\n  ".join(bad) + "\n  Both will refuse this rig. While "
-                "you are at the simulator, choose a higher volume (`levels --trial`), then "
-                "`setup --new-rig` and measure again.")
-            return 1
+        if scale and scale[1] == "ear-simulator":
+            offs = scale[0]
+            bad = R.range_problems(offs, tops=R.screen_tops("fixed"))
+            if bad:
+                say("\n✗ at this volume the 20-dB-HL screen itself cannot be played:\n  " + "\n  ".join(bad)
+                    + "\n  Check the seating and the readings. Do not change the volume: listeners "
+                    "have already been recorded at it.")
+                return 1
+            low = [(c, f, R.playable_top_hl(f, offs[c][R.fkey(f)])) for c in R.CUPS for f in R.SCREEN_HZ
+                   if R.playable_top_hl(f, offs[c][R.fkey(f)]) < top]
+            say("\n✓ the 20-dB-HL screen fits at every frequency in both cups")
+            if low:
+                say(f"  At these the most the cup can play is below {top:g} dB HL: "
+                    + "; ".join(f"{c} {f:g} Hz {v:.1f}" for c, f, v in low)
+                    + ". The daily check plays its high check there at that level instead; the screen "
+                    "never needs it. Keep the volume as it is.")
     say("\n✓ saved")
     return 0
 
@@ -645,14 +667,24 @@ def _yes(ask: Ask, q: str) -> bool:
             return t[:1] == "y"
 
 
+def check_levels(offsets: Dict[str, Dict[float, float]], level_hl: float) -> Dict[str, Dict[float, float]]:
+    """level_hl in every cup and frequency, or the most that cup can play there if that is less
+    (rounded down to 0.1 dB)."""
+    return {c: {R.fkey(f): min(level_hl, math.floor(R.playable_top_hl(f, offsets[c][R.fkey(f)]) * 10) / 10)
+                for f in R.SCREEN_HZ} for c in R.CUPS}
+
+
 def listening_check(out: Output, offsets: Dict[str, Dict[float, float]], level_hl: float,
                     ask: Ask, say: Say, question: str) -> Dict[str, bool]:
     res = {}
+    lv = check_levels(offsets, level_hl)
     for cup in R.CUPS:
+        capped = {f: v for f, v in lv[cup].items() if v < level_hl}
         ask(f"  Press Enter, then listen: {len(R.SCREEN_HZ)} tones in the {cup} cup at "
-            f"{level_hl:g} dB HL.")
+            f"{level_hl:g} dB HL" + ("" if not capped else " (" + ", ".join(
+                f"{f:g} Hz at {v:g}, the most it can play" for f, v in capped.items()) + ")") + ".")
         for f in S.TEST_ORDER_HZ:
-            nominal = R.nominal_from_hl(level_hl, f, offsets[cup][R.fkey(f)])
+            nominal = R.nominal_from_hl(lv[cup][R.fkey(f)], f, offsets[cup][R.fkey(f)])
             out.play(float(f), cup, 1.0, R.peak_for(nominal))
             out.wait()
             time.sleep(LISTEN_GAP_S)
@@ -669,10 +701,13 @@ def cmd_daily(a, ask: Ask = input, say: Say = print, root=None) -> int:
         return 2
     offsets, source = scale
     use_jig = R.jig_in_use(recs_all)
-    bad = R.range_problems(offsets, max(S.HIGH_CHECK_DB_HL, S.CAP_DB_HL))
+    bad = R.range_problems(offsets, tops=R.screen_tops("fixed"))
     if bad:
-        say("✗ the levels put the listening check out of range:\n  " + "\n  ".join(bad))
+        say("✗ the 20-dB-HL screen does not fit this rig:\n  " + "\n  ".join(bad))
         return 2
+    high_lv = check_levels(offsets, S.HIGH_CHECK_DB_HL)
+    high_capped = {c: {f"{f:g}": v for f, v in d.items() if v < S.HIGH_CHECK_DB_HL} for c, d in high_lv.items()}
+    high_capped = {c: d for c, d in high_capped.items() if d}
     full = [r for r in recs_all if r.get("coupler") == "jig" and R.usable(r)
             and R.fkey(r["freq_hz"]) == R.fkey(250.0)]
     if use_jig and full:
@@ -689,6 +724,8 @@ def cmd_daily(a, ask: Ask = input, say: Say = print, root=None) -> int:
                for k, text in S.DAILY_CHECKLIST}
     record = {"time": R.now_iso(), "checklist": answers, "operator": a.operator or "",
               "rig": rig.__dict__, "scale": source, "jig": use_jig}
+    if high_capped:
+        record["high_check_capped_db_hl"] = high_capped
     if not all(answers.values()):
         say("✗ fix the items answered 'n' first; nothing else is checked")
         R.append_jsonl(R.rig_dir(root) / "daily.jsonl", {**record, "ok": False})

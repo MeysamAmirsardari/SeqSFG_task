@@ -100,11 +100,16 @@ PASS_DB_HL = 20.0                  # the usual research criterion, octaves 250-8
 # either ear, as a fail and asks for re-instruction and a rescreen. ASHA screens adults at 25 dB HL
 # (1, 2, 4 kHz); psychoacoustic papers usually report 20 dB HL at the octaves 250-8000 Hz, as here.
 SCREEN_LEVEL_DB_HL = 20.0          # the criterion
-# OURS (2026-11-30): ascending 15, 17.5, 20 dB HL at each frequency, stopping at the first level
-# passed, so the lowest level passed stays at or below 20 dB HL even if the ear simulator later
-# shows the chain was up to 5 dB louder than the provisional scale. A clear listener passes 15 dB HL
-# on its first two tones, so the screen is no longer than one at 20 dB HL alone.
-SCREEN_LEVELS_DB_HL = (15.0, 17.5, 20.0)
+# OURS (2026-12-02): ascending 18, 20 dB HL at each frequency, stopping at the first level passed.
+# The tones are now set on the ear-simulator scale (measured 2026-12-02), so the 5-dB margin of the
+# first version (15, 17.5, 20 dB HL, 2026-11-30 to 12-02, for a provisional scale) is no longer
+# needed; 18 keeps a 2-dB margin for reseating and the ear simulator's own tolerance. A clear
+# listener passes 18 dB HL on its first two tones, so the screen is no longer than one at 20 alone.
+SCREEN_LEVELS_DB_HL = (18.0, 20.0)
+# OURS (2026-12-02): when the re-instructed retest at 20 dB HL is missed too, the same check goes on
+# ascending through these levels, only to document how far above the criterion the listener heard
+# ("heard at 22"). The verdict for that frequency stays NO PASS; an inclusion rule can use the level.
+SCREEN_ABOVE_DB_HL = (22.0, 25.0)
 SCREEN_NEED = 2                    # OURS: responses needed at the screening level (BSA 6.7's "a minimum
 SCREEN_MAX_TONES = 3               # of two responses"), out of at most this many tones
 

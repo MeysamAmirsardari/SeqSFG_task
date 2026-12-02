@@ -37,7 +37,7 @@ About 50 minutes once the lab's simulator is set up. Bring the laptop and its ch
    - **Meter:** check it with its calibrator, and record the serials and certificate dates of the simulator, adapter, meter and calibrator.
    - **Room:** 21 to 25 °C. Record the temperature, humidity and static pressure.
    - **Coupler and adapter:** an IEC 60318-1 ear simulator with a flat-plate adapter, the setup the HD 280 Pro reference thresholds were measured on (Smull et al. 2019, below).
-   - **Force:** the paper gives none. Use the HD 280 Pro's own, about 6 N by its data sheet, not the HDA 200's 10 N, and write down what the lab applied.
+   - **Force:** the paper gives none. Use the HDA 200 setup of ISO 389-8, 9–10 N: Smull et al. measured the HD 280 Pro on the fixture they used to calibrate an HDA 200, so this is the closest match to their reference thresholds. On a Larson Davis AEC201-A that is the Type 1 adapter plate with the 9–10 N weight. Write down what was applied.
 2. **Choose the volume** on the simulator. Repeat with different N until the 1-kHz check tone reads about 68 dB SPL (Z) and every line the command prints ends in ✓.
 
    ```bash
@@ -200,13 +200,14 @@ Pass or fail at one level. It measures no thresholds.
 | Level | 20 dB HL at 0.25, 0.5, 1, 2, 4 and 8 kHz, both ears | The usual research criterion; ASHA (1997) screens adults at 25 dB HL |
 | Order | Better ear first; 1, 2, 4, 8, 0.5, 0.25 kHz; then the other ear | BSA 2018 6.4 (without the 1-kHz retest, which compares thresholds) |
 | Familiarisation | First tone at 1 kHz, 40 dB HL, up 10 dB after a miss; press and release must match the tone | BSA 6.6 |
-| Levels | Ascending 15, 17.5, 20 dB HL at each frequency; stops at the first level passed. A clear listener passes 15 on its first two tones | Ours: the lowest level passed stays ≤ 20 dB HL even if the ear simulator finds the chain up to 5 dB louder than the provisional scale |
+| Levels | Ascending 18, 20 dB HL at each frequency; stops at the first level passed. A clear listener passes 18 on its first two tones | Ours: the tones are set on the ear-simulator scale since 2026-12-02, and 18 keeps a 2-dB margin for reseating and the simulator's tolerance. Screens up to S109 (2026-11-30 to 12-02) used 15, 17.5, 20 dB HL, for the provisional scale; each `screen.json` records its levels (`plan.screen_levels_db_hl`) |
 | Pass at a level | 2 responses in up to 3 tones | Ours, after BSA 6.7's minimum of two responses |
 | A miss at 20 dB HL | Re-instruct and test that frequency once more at 20 dB HL; a second miss is a fail | ASHA (1997) |
+| After the second miss | The same retest goes on up to 22, then 25 dB HL (same 2-in-3 rule), only to record the level heard: the terminal prints `NO PASS (heard at 22)` or `NO PASS (not heard at 25)` | Ours (2026-12-02), so a near miss has a measured level for an inclusion rule. Screens before this stop at 20 |
 | Verdict | Pass only if every frequency passes in both ears | ASHA (1997) |
 | Tones, intervals, catch trials, false responses, volume, logging | As in the threshold screen below | |
 
-- **Length:** a clear listener hears 25 tones, about 3 minutes.
+- **Length:** a clear listener hears 25 tones, about 3 minutes. A near miss adds up to 9 tones at that frequency (retest at 20, then 22 and 25).
 - **Reporting levels:** `report` prints, for each ear and frequency, the lowest level passed as it was actually presented on the chain's ear-simulator scale.
   - **pass:** every one of those levels is at or below 20 dB HL.
   - **passed_above_criterion:** the listener passed, but some lowest-passed level turned out above 20 dB HL.

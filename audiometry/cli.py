@@ -30,13 +30,20 @@ def thresholds_block(plan_summary: dict, offsets, source: str = "jig") -> dict:
     presentation offsets came from (jig or ear-simulator)."""
     out = {}
     statuses = plan_summary.get("final_status") or {}
+    last_tests = {r.get("ear"): r.get("tests") or {} for r in plan_summary.get("ears") or []}
     for ear, d in (plan_summary.get("final_db_hl") or {}).items():
         out[ear] = {}
         for f, hl in d.items():
             fv = float(f)
             off = offsets[ear][R.fkey(fv)]
             nominal = None if hl is None else round(R.nominal_from_hl(hl, fv, off), 2)
+            test = (last_tests.get(ear) or {}).get(f) or {}
+            above = test.get("heard_above_db_hl")      # fixed screen: heard only above the criterion
             out[ear][f] = {"db_hl_provisional": hl, "nominal_db": nominal,
+                           "heard_above_db_hl": above,
+                           "heard_above_nominal_db": (None if above is None else
+                                                      round(R.nominal_from_hl(above, fv, off), 2)),
+                           "above_db_hl": test.get("above_db_hl") or [],
                            "status": (statuses.get(ear) or {}).get(f),
                            "offset_db": off, "offset_source": source,
                            "jig_offset_db": off if source == "jig" else None,
@@ -90,7 +97,8 @@ def cmd_screen(a, root=None, ask: Callable[[str], str] = input) -> int:
         print("✗ no level scale yet for this rig. With the jig: `python -m audiometry levels --coupler jig --frequencies all`, then `python -m audiometry daily`. (On a real IEC 60318-1 ear simulator only: `--coupler ear-simulator`.)")
         return 2
     offsets, source = scale
-    bad = R.range_problems(offsets)
+    mode = "threshold" if getattr(a, "full_thresholds", False) else "fixed"
+    bad = R.range_problems(offsets, tops=R.screen_tops(mode))
     if bad:
         print("✗ the screen's range does not fit this rig:\n  " + "\n  ".join(bad))
         return 2
@@ -113,7 +121,6 @@ def cmd_screen(a, root=None, ask: Callable[[str], str] = input) -> int:
         print("not screened")
         return 1
     first = a.better_ear if a.better_ear in ("left", "right") else "right"
-    mode = "threshold" if getattr(a, "full_thresholds", False) else "fixed"
     dev = find_output(R.DEVICE_MATCH)
     if dev["name"] != rig.device:
         print(f"✗ the output is '{dev['name']}', the rig's is '{rig.device}'")
@@ -149,7 +156,9 @@ def cmd_screen(a, root=None, ask: Callable[[str], str] = input) -> int:
         "procedure": (f"pure-tone screening ascending through {', '.join(f'{x:g}' for x in S.SCREEN_LEVELS_DB_HL)} dB HL "
                       f"to the first level passed ({S.SCREEN_NEED} responses in up to {S.SCREEN_MAX_TONES} "
                       f"tones), criterion {S.SCREEN_LEVEL_DB_HL:g} dB HL, one re-instructed retest after a "
-                      f"miss (ASHA 1997); order of BSA 2018 6.4; familiarisation 6.6"
+                      f"miss (ASHA 1997); a missed retest goes on to "
+                      f"{', '.join(f'{x:g}' for x in S.SCREEN_ABOVE_DB_HL)} dB HL to record the level heard "
+                      f"(still a fail); order of BSA 2018 6.4; familiarisation 6.6"
                       if mode == "fixed" else
                       "BSA 2018 6.1-6.7 (10-down 5-up, 2 of 2-4 ascending), order of 6.4") +
                      "; automatic scoring, catch trials and false-response rules are ours (README)",
@@ -190,17 +199,24 @@ def screen_result_text(doc: dict) -> str:
     fail), then PASS or NO PASS. Levels are on the scale the screen presented on."""
     from .report import final_hl, verdict
     hl = final_hl(doc, None)
+    heard = final_hl(doc, None, field="heard_above_nominal_db")
     th = doc.get("thresholds") or {}
     v = verdict(hl, doc)
     lines = [f"Result ({doc.get('code')}, {doc.get('status')}; scale: {doc.get('offsets_source')}):"]
     for ear in R.CUPS:
         cells = []
         for f in R.SCREEN_HZ:
-            st = ((th.get(ear) or {}).get(f"{f:g}") or {}).get("status")
+            cell = (th.get(ear) or {}).get(f"{f:g}") or {}
+            st = cell.get("status")
             x = (hl.get(ear) or {}).get(f)
+            h = (heard.get(ear) or {}).get(f)
+            why = ("" if st not in P.FAIL_STATUSES or not cell.get("above_db_hl") else
+                   f" (heard at {h:g})" if h is not None else
+                   f" (not heard at {max(cell['above_db_hl']):g})")
             cells.append(f"{f:g} Hz " + ("—" if st is None else
                                          f"pass at {x:g}" if st == "pass" and x is not None else
-                                         "NO PASS" if st in P.FAIL_STATUSES else st.replace("_", " ")))
+                                         "NO PASS" + why if st in P.FAIL_STATUSES else
+                                         st.replace("_", " ")))
         lines.append(f"  {ear:5}  " + " | ".join(cells))
     lines.append({"pass": "  ==> PASS: heard 20 dB HL or lower at every frequency in both ears",
                   "fail": "  ==> NO PASS: missed 20 dB HL at a frequency (see above)",
@@ -226,7 +242,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--coupler", choices=R.COUPLERS, required=True,
                    help="always named, so a reading is never filed under the wrong coupler")
     s.add_argument("--signal", choices=R.SIGNALS, default="tone",
-                   help="tone (the check tone), band (a tcmr noise band at 60 nominal), bands-sum")
+                   help="tone (the check tone), band (a tcmr noise band at 60 nominal), bands-sum, "
+                        "crosstalk (the check tone in the other cup; --cups names the cup on the simulator)")
     s.add_argument("--frequencies", nargs="+", default=["daily"],
                    help="daily (1 kHz), all (every frequency used), or numbers in Hz")
     s.add_argument("--nominal", type=float, default=None,
@@ -239,7 +256,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--headphones", default=None)
     s.add_argument("--device", default=None,
                    help="match the output device by name (default 'Headphones', the Mac jack); e.g. --device \"Sound Blaster\"")
-    s.add_argument("--weighting", choices=("C", "Z"), default=None,
+    s.add_argument("--weighting", choices=("A", "C", "Z"), default=None,
                    help="default C on the jig (the SL-100), Z on the ear simulator")
     s.add_argument("--meter", default="")
     s.add_argument("--operator", default="")

@@ -100,7 +100,7 @@ def test_c_weighting_correction():
     # an 8-kHz tone reading 70.0 on C weighting is 73.05 unweighted
     assert R.offset_from_reading(70.0, 8000, "C") == pytest.approx(73.05 - R.TEST_NOMINAL_DB, abs=0.05)
     with pytest.raises(ValueError):
-        R.weighting_db(1000, "A")
+        R.weighting_db(1000, "B")
 
 
 def test_parse_reading():
@@ -538,8 +538,8 @@ def test_daily_refuses_a_baseline_out_of_range(lab):
     from audiometry import levels as L
     setup_rig(lab)
     n = len(R.ALL_HZ) * 2
-    L.cmd_levels(args(frequencies=["all"], reseats=1), ask=scripted(ENV + ["58"] * n),
-                 say=lambda s: None, root=lab)            # 10 dB quiet: 60 dB HL needs > 85 nominal
+    L.cmd_levels(args(frequencies=["all"], reseats=1), ask=scripted(ENV + ["40"] * n),
+                 say=lambda s: None, root=lab)            # 28 dB quiet: 60 dB HL at 1 kHz needs > 85 nominal
     assert L.cmd_daily(args(), ask=scripted([]), say=lambda s: None, root=lab) == 2
 
 
@@ -1294,32 +1294,61 @@ def test_simulator_warns_on_the_day_when_the_screen_cannot_fit(lab):
     from audiometry import levels as L
     setup_rig(lab)
     n = len(R.ALL_HZ) * 2
+    # 8 kHz 4 dB under the check tone: 60 dB HL no longer fits there, but the 20-dB-HL screen does
     readings = ["64" if f == 8000.0 else "68" for c in R.CUPS for f in R.ALL_HZ]
     out = []
     assert L.cmd_levels(args(coupler="ear-simulator", weighting="Z", frequencies=["all"], reseats=1),
-                        ask=scripted(ENV + readings), say=out.append, root=lab) == 1
-    assert any("cannot reach 60 dB HL" in x for x in out)
-    assert len(R.level_records(lab)) == n                     # the readings are kept all the same
+                        ask=scripted(ENV + readings), say=out.append, root=lab) == 0
+    text = "\n".join(out)
+    assert "screen fits at every frequency" in text and "the most the cup can play" in text
+    assert len(R.level_records(lab)) == n
+    lv = L.check_levels(R.level_scale(R.level_records(lab))[0], 60.0)
+    assert lv["left"][8000.0] < 60.0 and lv["left"][1000.0] == 60.0
+    # far too quiet everywhere: even the screen cannot be played
+    lab2 = lab / "quiet"
+    setup_rig(lab2)
+    out = []
+    assert L.cmd_levels(args(coupler="ear-simulator", weighting="Z", frequencies=["all"], reseats=1),
+                        ask=scripted(ENV + ["40"] * n), say=out.append, root=lab2) == 1
+    assert any("cannot be played" in x for x in out)
 
 
 # ---- the fixed-level screen (2026-11-30) -------------------------------------------------------------
 def test_fixed_level_check_rules():
     c = P.FixedLevelCheck(familiarise_from=40.0)
     c.record(True)                                   # familiarisation heard at 40
-    assert c.current().level == 15.0                 # then ascending from 15 dB HL
+    assert c.current().level == 18.0                 # then ascending from 18 dB HL
     c.record(True); c.record(True)
-    assert (c.status, c.threshold, c.n_tones) == ("pass", 15.0, 2)
+    assert (c.status, c.threshold, c.n_tones) == ("pass", 18.0, 2)
     c = P.FixedLevelCheck()
-    c.record(False); c.record(False)                 # 15 missed: up to 17.5
-    assert c.current().level == 17.5
+    c.record(False); c.record(False)                 # 18 missed: up to 20
+    assert c.current().level == 20.0
     c.record(True); c.record(False); c.record(True)
-    assert (c.status, c.threshold) == ("pass", 17.5)
-    assert c.summary()["responses"] == {"15": [0, 2], "17.5": [2, 3]}
+    assert (c.status, c.threshold) == ("pass", 20.0)
+    assert c.summary()["responses"] == {"18": [0, 2], "20": [2, 3]}
     c = P.FixedLevelCheck()
-    for _ in range(6):
-        c.record(False)                              # 15, 17.5, 20 all missed
+    for _ in range(4):
+        c.record(False)                              # 18 and 20 both missed
     assert c.status == "missed_at_screen_level" and c.threshold is None
+    assert [s.level for s in c.steps] == [18.0, 18.0, 20.0, 20.0]
+    c = P.FixedLevelCheck([15.0, 17.5, 20.0])        # the first version's levels still work
+    for _ in range(6):
+        c.record(False)
     assert [s.level for s in c.steps] == [15.0, 15.0, 17.5, 17.5, 20.0, 20.0]
+    c = P.FixedLevelCheck([20.0], above=(22.0, 25.0))   # the retest since 2026-12-02
+    c.record(False); c.record(False)                 # 20 missed: on to 22, only to document
+    assert c.current().level == 22.0 and not c.done
+    c.record(True); c.record(True)
+    assert (c.status, c.threshold, c.heard_above) == ("missed_at_screen_level", None, 22.0)
+    assert c.summary()["heard_above_db_hl"] == 22.0 and c.summary()["above_db_hl"] == [22.0, 25.0]
+    c = P.FixedLevelCheck([20.0], above=(22.0, 25.0))
+    for _ in range(6):
+        c.record(False)                              # 20, 22, 25 all missed
+    assert c.status == "missed_at_screen_level" and c.heard_above is None
+    assert [s.level for s in c.steps] == [20.0, 20.0, 22.0, 22.0, 25.0, 25.0]
+    c = P.FixedLevelCheck([20.0], above=(22.0, 25.0))
+    c.record(True); c.record(True)                   # heard at 20: a pass, nothing above is played
+    assert (c.status, c.threshold, c.heard_above, len(c.steps)) == ("pass", 20.0, None, 2)
     c = P.FixedLevelCheck([20.0])
     c.record(True); c.record(False); c.record(False)
     assert c.status == "missed_at_screen_level"
@@ -1346,7 +1375,13 @@ def test_fixed_level_plan_order_retest_and_fail():
     plan.search_for = lambda t: (seen.append((t.ear, t.freq, t.retry)), orig(t))[1]
     _run_plan(plan, lambda e, f, lvl: lvl >= (30.0 if (e, f) == ("right", 4000.0) else 10.0))
     retest = [a for r in plan.ears for a in r.attempts]
-    assert len(retest) == 1 and retest[0]["levels_db_hl"] == [15.0, 17.5, 20.0]
+    assert len(retest) == 1 and retest[0]["levels_db_hl"] == [18.0, 20.0]
+    assert retest[0]["above_db_hl"] == []                             # the first try stops at 20
+    assert plan.summary()["screen_levels_db_hl"] == [18.0, 20.0]
+    assert plan.summary()["screen_above_db_hl"] == [22.0, 25.0]
+    last = next(r for r in plan.summary()["ears"] if r["ear"] == "right")["tests"]["4000"]
+    assert last["above_db_hl"] == [22.0, 25.0] and last["heard_above_db_hl"] is None
+    assert any("4000 Hz: missed at screen level; not heard at 25 dB HL either" in x for x in plan.flags)
     order = [(e, f) for e, f, r in seen if not r]
     assert order == [("left", float(f)) for f in S.TEST_ORDER_HZ] + [("right", float(f)) for f in S.TEST_ORDER_HZ]
     assert ("right", 4000.0, 1) in seen                               # one re-instructed retest
@@ -1367,22 +1402,75 @@ def test_fixed_screen_verdict_and_rescoring():
     screen = {"plan": s, "thresholds": thresholds_block(s, offs)}
     sim = {c: {R.fkey(f): -1.5 for f in R.SCREEN_HZ} for c in R.CUPS}     # the simulator: 1.5 dB quieter
     hl = final_hl(screen, sim)
-    assert all(v == pytest.approx(13.5) for d in hl.values() for v in d.values())   # passed at 15
+    assert all(v == pytest.approx(16.5) for d in hl.values() for v in d.values())   # passed at 18
     assert verdict(hl, screen) == "pass"
-    sim_loud = {c: {R.fkey(f): +4.5 for f in R.SCREEN_HZ} for c in R.CUPS}
-    assert verdict(final_hl(screen, sim_loud), screen) == "pass"           # 15 presented at 19.5: <= 20
+    sim_loud = {c: {R.fkey(f): +1.5 for f in R.SCREEN_HZ} for c in R.CUPS}
+    assert verdict(final_hl(screen, sim_loud), screen) == "pass"           # 18 presented at 19.5: <= 20
     plan = P.FixedLevelPlan("right")
-    _run_plan(plan, lambda e, f, lvl: lvl >= 18.0)                         # passes only at 20
+    _run_plan(plan, lambda e, f, lvl: lvl >= 19.0)                         # passes only at 20
     s2 = plan.summary()
     scr2 = {"plan": s2, "thresholds": thresholds_block(s2, offs)}
     assert verdict(final_hl(scr2, None), scr2) == "pass"
-    assert verdict(final_hl(scr2, sim_loud), scr2) == "passed_above_criterion"   # 20 was really 24.5
+    assert verdict(final_hl(scr2, sim_loud), scr2) == "passed_above_criterion"   # 20 was really 21.5
     plan = P.FixedLevelPlan("right")
     _run_plan(plan, lambda e, f, lvl: lvl >= (25.0 if f == 250.0 else 10.0))
     s = plan.summary()
     screen = {"plan": s, "thresholds": thresholds_block(s, offs)}
     assert verdict(final_hl(screen, None), screen) == "fail"
 
+
+
+def test_fixed_screen_near_miss_heard_at_22():
+    """2026-12-02: a frequency missed at 20 dB HL twice is documented at 22 and 25 dB HL. It stays a
+    NO PASS; the terminal and report say where it was heard."""
+    from audiometry.cli import screen_result_text, thresholds_block
+    from audiometry.report import final_hl, verdict
+    offs = {c: {R.fkey(f): 0.0 for f in R.SCREEN_HZ} for c in R.CUPS}
+    plan = P.FixedLevelPlan("right")
+    _run_plan(plan, lambda e, f, lvl: lvl >= (21.0 if (e, f) == ("left", 2000.0) else 10.0))
+    s = plan.summary()
+    doc = {"code": "T", "status": "complete", "offsets_source": "ear-simulator", "plan": s,
+           "thresholds": thresholds_block(s, offs, "ear-simulator")}
+    cell = doc["thresholds"]["left"]["2000"]
+    assert cell["status"] == "missed_at_screen_level" and cell["heard_above_db_hl"] == 22.0
+    assert cell["nominal_db"] is None and cell["heard_above_nominal_db"] is not None
+    assert verdict(final_hl(doc, None), doc) == "fail"                  # still a NO PASS
+    txt = screen_result_text(doc)
+    assert "2000 Hz NO PASS (heard at 22)" in txt and "==> NO PASS" in txt
+    assert "pass at 18" in txt
+    sim = {c: {R.fkey(f): -1.5 for f in R.SCREEN_HZ} for c in R.CUPS}     # re-scored like the rest
+    assert final_hl(doc, sim, field="heard_above_nominal_db")["left"][2000.0] == pytest.approx(20.5)
+    assert final_hl(doc, None, field="heard_above_nominal_db")["right"][2000.0] is None
+    assert any("2000 Hz: missed at screen level; heard at 22 dB HL" in x for x in plan.flags)
+    assert R.screen_tops("fixed")[R.fkey(2000.0)] == 25.0                # the range check covers 25
+
+
+def test_screen_app_fixed_mode_near_miss(monkeypatch):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    A = fast(monkeypatch)
+    offsets = {c: {R.fkey(f): 1.0 for f in R.SCREEN_HZ} for c in R.CUPS}
+    events, saved = [], {}
+    ctx = A.Context("SIM", "right", offsets, {"output_volume": 38}, 7, events.append,
+                    lambda d: saved.update(d), mode="fixed")
+    hears = ideal({"left": 5.0, "right": 5.0})
+
+    def listener(s, now, QtCore):                    # left 2 kHz heard from 21 dB HL only
+        p = s.pres
+        if p is not None and (s.test.ear, s.test.freq) == ("left", 2000.0) \
+                and p["level_db_hl"] < 21.0 and not p.get("sim"):
+            p["sim"] = True
+            return
+        hears(s, now, QtCore)
+    status = drive_app(A, ctx, FakeEngine(), listener)
+    assert status == "complete"
+    fs = saved["plan"]["final_status"]
+    assert fs["left"]["2000"] == "missed_at_screen_level"
+    assert all(v == "pass" for e, d in fs.items() for f, v in d.items() if (e, f) != ("left", "2000"))
+    left = next(r for r in saved["plan"]["ears"] if r["ear"] == "left")["tests"]["2000"]
+    assert left["heard_above_db_hl"] == 22.0
+    played = [e["level_db_hl"] for e in events if e["event"] == "tone"
+              and e.get("ear") == "left" and e.get("freq") == 2000.0]
+    assert played[:2] == [18.0, 18.0] and set(played) == {18.0, 20.0, 22.0} and 25.0 not in played
 
 def test_screen_app_fixed_mode_end_to_end(monkeypatch):
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -1396,7 +1484,7 @@ def test_screen_app_fixed_mode_end_to_end(monkeypatch):
     assert saved["plan"]["mode"] == "fixed"
     assert all(v == "pass" for d in saved["plan"]["final_status"].values() for v in d.values())
     levels = {e["level_db_hl"] for e in events if e["event"] == "tone"}
-    assert levels == {40.0, 15.0}                       # familiarisation once, then 15 dB HL passed
+    assert levels == {40.0, 18.0}                       # familiarisation once, then 18 dB HL passed
     tones = [e for e in events if e["event"] == "tone"]
     assert len(tones) == 1 + 12 * 2                     # 2 tones per ear and frequency for a clear listener
 
@@ -1430,3 +1518,62 @@ def test_mapped_scale_from_an_earlier_rig_and_no_jig_after(lab):
     assert R.mapped_scale(rig, lab)["shift_db"] == pytest.approx(0.86)
     assert L.cmd_map_scale(SimpleNamespace(from_volume=99, step_db=0.43, note=""),
                            say=lambda s: None, root=lab) == 2
+
+
+# ---- ear-simulator day, prepared 2026-12-01 ---------------------------------------------------------
+def test_typed_420_is_tincs_420_45():
+    from audiometry.levels import _freqs
+    assert _freqs(["250", "420", "500"]) == [250.0, R.fkey(420.45), 500.0]
+    assert _freqs(["3000"]) == [3000.0]
+
+
+def test_report_uses_the_simulator_without_420_and_reports_crosstalk(lab):
+    from audiometry import levels as L
+    from audiometry.report import chain_sim, cmd_report
+    setup_rig(lab)
+    six = ["250", "500", "1000", "2000", "4000", "8000"]
+    assert L.cmd_levels(args(coupler="ear-simulator", weighting="Z", frequencies=six, reseats=1),
+                        ask=scripted(ENV + ["69"] * 12), say=lambda s: None, root=lab) == 0
+    rig = R.Rig.load(lab)
+    sim = chain_sim(rig.__dict__, lab)
+    assert sim is not None and R.fkey(420.45) not in sim["left"]          # 420 is optional
+    assert L.cmd_levels(args(coupler="ear-simulator", weighting="Z", signal="crosstalk", cups=["right"],
+                             frequencies=["1000"], reseats=1, nominal=85.0),
+                        ask=scripted(ENV + ["25"]), say=lambda s: None, root=lab) == 0
+    rec = R.level_records(lab)[-1]
+    assert rec["signal"] == "crosstalk" and rec["test_nominal_db"] == 85.0 and not R.usable(rec)
+    out = []
+    assert cmd_report(SimpleNamespace(csv=None), say=out.append, root=lab) == 0
+    text = "\n".join(out)
+    assert "not measured" in text and "crosstalk at 1000 Hz" in text and "dB down" in text
+    assert R.level_scale(R.level_records(lab))[1] == "ear-simulator"
+
+
+def test_daily_caps_the_high_check_where_a_cup_cannot_reach_it(lab):
+    from audiometry import levels as L
+    setup_rig(lab)
+    n = len(R.ALL_HZ) * 2
+    readings = ["60" if f == 8000.0 else "68" for c in R.CUPS for f in R.ALL_HZ]   # 8 kHz 8 dB quiet
+    L.cmd_levels(args(coupler="ear-simulator", weighting="Z", frequencies=["all"], reseats=1),
+                 ask=scripted(ENV + readings), say=lambda s: None, root=lab)
+    assert L.cmd_daily(args(), ask=scripted(DAILY_NO_JIG), say=lambda s: None, root=lab) == 0
+    day = R.read_jsonl(R.rig_dir(lab) / "daily.jsonl")[-1]
+    assert day["ok"] and set(day["high_check_capped_db_hl"]) == {"left", "right"}
+    assert all(v < 60 for d in day["high_check_capped_db_hl"].values() for v in d.values())
+
+
+def test_a_weighted_readings_convert_exactly(lab):
+    """2026-12-02: at the simulator the sealed cup's rumble swamps C and Z; A readings of a tone are
+    converted with the exact A gain at its frequency (IEC 61672-1: -8.6 dB at 250 Hz, 0 at 1 kHz)."""
+    from audiometry import levels as L
+    assert R.weighting_db(1000, "A") == pytest.approx(0.0, abs=0.02)
+    assert R.weighting_db(250, "A") == pytest.approx(-8.6, abs=0.1)
+    assert R.weighting_db(8000, "A") == pytest.approx(-1.1, abs=0.1)
+    setup_rig(lab)
+    assert L.cmd_levels(args(coupler="ear-simulator", weighting="A", frequencies=["250"], reseats=1),
+                        ask=scripted(ENV + ["60.0", "60.0"]), say=lambda s: None, root=lab) == 0
+    r = R.level_records(lab)[-1]
+    assert R.unweighted(r) == pytest.approx(60.0 + 8.67, abs=0.05)
+    assert r["offset_db"] == pytest.approx(60.0 + 8.67 - R.TEST_NOMINAL_DB, abs=0.05)
+    assert L.cmd_levels(args(coupler="ear-simulator", weighting="A", signal="bands-sum", reseats=1),
+                        ask=scripted(ENV), say=lambda s: None, root=lab) == 2

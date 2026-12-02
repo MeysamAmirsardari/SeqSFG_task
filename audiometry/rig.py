@@ -39,7 +39,7 @@ DEVICE_MATCH = "Headphones"               # macOS calls the wired jack "External
 SAMPLE_RATE, CHANNELS, BLOCKSIZE, LATENCY = 48000, 2, 256, "low"
 CUPS = ("left", "right")                  # channel 0 = left cup, channel 1 = right cup
 COUPLERS = ("jig", "ear-simulator")
-SIGNALS = ("tone", "band", "bands-sum")
+SIGNALS = ("tone", "band", "bands-sum", "crosstalk")
 
 # Every frequency a listener hears: tcmr's five bands, tinc's A tone (15 semitones below 1 kHz)
 # and the screen's octaves 250-8000 Hz. Keys are rounded to 0.01 Hz.
@@ -64,14 +64,21 @@ def nominal_for_peak(peak: float) -> float:
 
 
 def weighting_db(freq: float, weighting: str) -> float:
-    """The meter's frequency weighting at a pure tone's frequency (IEC 61672-1 analytic C; Z = 0)."""
+    """The meter's frequency weighting at a pure tone's frequency (IEC 61672-1 analytic A and C;
+    Z = 0). For a pure tone (or a 20-Hz band around its centre) the weighting is one known gain, so
+    A, C and Z readings convert exactly. A (added 2026-12-02 at the ear simulator) keeps the sealed
+    coupler's low-frequency rumble out of the reading."""
     if weighting == "Z":
         return 0.0
+    f2 = float(freq) ** 2
     if weighting == "C":
-        f2 = float(freq) ** 2
         r = (12194.0 ** 2 * f2) / ((f2 + 20.6 ** 2) * (f2 + 12194.0 ** 2))
         return 20.0 * math.log10(r) + 0.062
-    raise ValueError("weighting must be C or Z (A is not used: it reads 8.6 dB low at 250 Hz)")
+    if weighting == "A":
+        r = (12194.0 ** 2 * f2 ** 2) / ((f2 + 20.6 ** 2) * math.sqrt((f2 + 107.7 ** 2) * (f2 + 737.9 ** 2))
+                                       * (f2 + 12194.0 ** 2))
+        return 20.0 * math.log10(r) + 2.0
+    raise ValueError("weighting must be A, C or Z")
 
 
 def offset_from_reading(reading_db: float, freq: float = 1000.0, weighting: str = "Z",
@@ -104,16 +111,37 @@ def hl_from_nominal(nominal: float, freq: float, offset: float, table: Optional[
     return nominal + offset - retspl(freq, table)
 
 
-def range_problems(offsets: Dict[str, Dict[float, float]], top_hl: float = S.CAP_DB_HL) -> List[str]:
-    """Frequencies where top_hl (presentation scale) would need more than the playable range."""
+def playable_top_hl(freq: float, offset: float, table: Optional[str] = None) -> float:
+    """The highest hearing level a cup can play at a frequency: the nominal limit (tcmr's ceiling)
+    or the peak limit, whichever comes first."""
+    return hl_from_nominal(min(NOMINAL_MAX_DB, nominal_for_peak(MAX_PEAK)), freq, offset, table)
+
+
+def screen_tops(mode: str = "threshold") -> Dict[float, float]:
+    """The highest hearing level each screening frequency can need. The threshold search may go to
+    CAP_DB_HL anywhere; the fixed-level screen needs CAP_DB_HL only at the familiarisation frequency
+    (1 kHz, 40 dB HL and up after a miss) and its top level elsewhere (the levels above the
+    criterion that document a miss included)."""
+    if mode != "fixed":
+        return {fkey(f): S.CAP_DB_HL for f in SCREEN_HZ}
+    top = max(S.SCREEN_LEVELS_DB_HL + S.SCREEN_ABOVE_DB_HL)
+    return {fkey(f): (S.CAP_DB_HL if fkey(f) == fkey(S.FAMILIARISATION_HZ) else top)
+            for f in SCREEN_HZ}
+
+
+def range_problems(offsets: Dict[str, Dict[float, float]], top_hl: float = S.CAP_DB_HL,
+                   tops: Optional[Dict[float, float]] = None) -> List[str]:
+    """Frequencies where the level needed (top_hl, or `tops` per frequency) would need more than the
+    playable range."""
     bad = []
     for cup, d in offsets.items():
         for f in SCREEN_HZ:
-            top = nominal_from_hl(top_hl, f, d[fkey(f)])
+            need = (tops or {}).get(fkey(f), top_hl)
+            top = nominal_from_hl(need, f, d[fkey(f)])
             if top > NOMINAL_MAX_DB + 1e-9 or peak_for(top) > MAX_PEAK:
-                bad.append(f"{cup} {f:g} Hz: {top_hl:g} dB HL would need {top:.1f} nominal dB "
-                           f"(the limit is {NOMINAL_MAX_DB:g}): is the reading right? If it is, "
-                           f"the volume is too low")
+                bad.append(f"{cup} {f:g} Hz: {need:g} dB HL would need {top:.1f} nominal dB "
+                           f"(the limit is {NOMINAL_MAX_DB:g}; the most it can play is "
+                           f"{playable_top_hl(f, d[fkey(f)]):.1f} dB HL)")
     return bad
 
 

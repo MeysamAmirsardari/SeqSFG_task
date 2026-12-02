@@ -28,30 +28,47 @@ def screen_files(root=None) -> List[Path]:
 def chain_sim(rig_like: dict, root=None) -> Optional[Dict[str, Dict[float, float]]]:
     """Ear-simulator offsets of one chain (its headphone label and volume), or None."""
     recs = R.level_records(root, headphones=rig_like.get("headphones"), volume=rig_like.get("volume"))
-    return R.offsets_for(recs, "ear-simulator", R.ALL_HZ)
+    return sim_offsets(recs)
+
+
+def sim_offsets(recs) -> Optional[Dict[str, Dict[float, float]]]:
+    """The ear simulator's offsets at the screening frequencies (needed), plus any other frequency
+    it measured in both cups (420.45 Hz for tinc)."""
+    sim = R.offsets_for(recs, "ear-simulator", R.SCREEN_HZ)
+    if sim is None:
+        return None
+    for f in R.ALL_HZ:
+        extra = R.offsets_for(recs, "ear-simulator", [f])
+        if extra is not None:
+            for c in R.CUPS:
+                sim[c][R.fkey(f)] = extra[c][R.fkey(f)]
+    return sim
 
 
 def final_hl(screen: dict, sim: Optional[Dict[str, Dict[float, float]]],
-             table: Optional[str] = None) -> Dict[str, Dict[float, Optional[float]]]:
+             table: Optional[str] = None,
+             field: str = "nominal_db") -> Dict[str, Dict[float, Optional[float]]]:
     """Hearing levels from the stored nominal thresholds, with the scoring reference table: with the
     chain's ear-simulator offsets if given, else with the offsets the screen presented on (the
-    jig's are provisional)."""
+    jig's are provisional). field="heard_above_nominal_db": the same for the level a fixed screen
+    heard only above the criterion (None where there is none)."""
     table = table or R.scoring_table()
+    provisional = "db_hl_provisional" if field == "nominal_db" else "heard_above_db_hl"
     out: Dict[str, Dict[float, Optional[float]]] = {}
     for ear, d in screen.get("thresholds", {}).items():
         out[ear] = {}
         for f, v in d.items():
             fv = float(f)
             stored = v.get("offset_db", v.get("jig_offset_db"))
-            if v.get("nominal_db") is None:
+            if v.get(field) is None:
                 out[ear][fv] = None
             elif sim is not None:
-                out[ear][fv] = round(R.hl_from_nominal(v["nominal_db"], fv, sim[ear][R.fkey(fv)],
+                out[ear][fv] = round(R.hl_from_nominal(v[field], fv, sim[ear][R.fkey(fv)],
                                                        table), 1)
             elif stored is not None:
-                out[ear][fv] = round(R.hl_from_nominal(v["nominal_db"], fv, stored, table), 1)
+                out[ear][fv] = round(R.hl_from_nominal(v[field], fv, stored, table), 1)
             else:
-                out[ear][fv] = v.get("db_hl_provisional")
+                out[ear][fv] = v.get(provisional)
     return out
 
 
@@ -163,12 +180,15 @@ def _rig_section(rig: R.Rig, root, say) -> Optional[Dict[str, Dict[float, float]
             f"{sum(1 for d in daily if not d.get('ok'))} failed; last {daily[-1]['time'][:16]}"
             + (f"; calibrator on the SL-100 {min(cal):.1f} to {max(cal):.1f} dB over {len(cal)} days"
                if cal else "; no calibrator readings"))
-    sim = R.offsets_for(recs, "ear-simulator", R.ALL_HZ)
+    sim = sim_offsets(recs)
     if sim is None:
         say("  Ear simulator: not measured yet for this chain; its levels are provisional (jig).")
         return None
     say("  Ear-simulator offsets (dB; level in dB SPL = nominal + offset):")
     for f in R.ALL_HZ:
+        if R.fkey(f) not in sim["left"]:
+            say(f"    {f:>8g} Hz: not measured")
+            continue
         l, r = sim["left"][R.fkey(f)], sim["right"][R.fkey(f)]
         say(f"    {f:>8g} Hz: left {l:+.2f}, right {r:+.2f}, mean {(l + r) / 2:+.2f} -> nominal 60 "
             f"dB = {60 + (l + r) / 2:.1f} dB SPL (long-term level)")
@@ -187,6 +207,18 @@ def _rig_section(rig: R.Rig, root, say) -> Optional[Dict[str, Dict[float, float]
         if r["coupler"] != "ear-simulator" or R.usable(r) or r.get("trial"):
             continue
         c, f = r["cup"], float(r["freq_hz"])
+        if r.get("signal") == "crosstalk":
+            other = "right" if c == "left" else "left"
+            ref = sim[other].get(R.fkey(f))
+            meas = float(r["mean_db"]) - (0.0 if r.get("weighting", "Z") == "Z"
+                                          else R.weighting_db(f or 1000.0, r.get("weighting", "C")))
+            if ref is None:
+                say(f"    crosstalk into the {c} cup at {f:g} Hz: read {meas:.1f} dB")
+            else:
+                driven = float(r["test_nominal_db"]) + ref
+                say(f"    crosstalk at {f:g} Hz: {driven:.1f} dB SPL in the {other} cup, {meas:.1f} dB in the "
+                    f"{c} cup: at least {driven - meas:.1f} dB down (the reading may be the room's noise floor)")
+            continue
         if r.get("signal", "tone") == "tone":
             ref = sim[c].get(R.fkey(f))
             if ref is None:
@@ -208,9 +240,13 @@ def _rig_section(rig: R.Rig, root, say) -> Optional[Dict[str, Dict[float, float]
                 pred = 10 * math.log10(sum(10 ** ((60.0 + sim[c][R.fkey(b)]) / 10)
                                            for b in R.TCMR_BANDS_HZ))
                 label = "five-band sum"
-            meas = float(r["mean_db"]) - (0.0 if r.get("weighting") == "Z"
-                                          else R.weighting_db(f or 1000.0, "C"))
-            say(f"    {label}, {c} cup: Leq {meas - pred:+.2f} dB from what the tone offsets predict")
+            w = r.get("weighting", "C")
+            if r["signal"] == "bands-sum" and w == "A":
+                say(f"    {label}, {c} cup: read on A, which cannot be converted for the sum; skipped")
+                continue
+            meas = float(r["mean_db"]) - R.weighting_db(f or 1000.0, w)
+            say(f"    {label}, {c} cup: Leq {meas - pred:+.2f} dB from what the tone offsets predict "
+                f"(band level {meas:.1f} dB SPL)")
     return sim
 
 
@@ -250,10 +286,15 @@ def cmd_report(a, say=print, root=None) -> int:
                 f"presented" if fixed else "hearing levels")
         say(f"\n{p.parent.relative_to(base)} ({chain.get('headphones')} at {chain.get('volume')}): "
             f"{s.get('status')}; {what} ({scale}, {table}): {v.upper()}")
+        heard = final_hl(s, sim, table, field="heard_above_nominal_db")
         for ear in R.CUPS:
             if ear in hl:
                 say(f"  {ear:5} " + "  ".join(f"{f:g}:{'-' if x is None else f'{x:g}'}"
                                             for f, x in sorted(hl[ear].items())))
+        for ear in R.CUPS:
+            for f, x in sorted((heard.get(ear) or {}).items()):
+                if x is not None:
+                    say(f"  {ear} {f:g} Hz: missed the criterion, heard at {x:g} dB HL")
         for fl in (s.get("plan") or {}).get("flags", []):
             say(f"  flag: {fl}")
         say(f"  tones {s.get('n_tones')}, catch trials {s.get('n_catch_trials')}, false responses "
@@ -265,6 +306,7 @@ def cmd_report(a, say=print, root=None) -> int:
                 rows.append({"session": str(p.parent.relative_to(base)), "code": s.get("code"),
                              "headphones": chain.get("headphones"), "volume": chain.get("volume"),
                              "ear": ear, "freq_hz": f, "db_hl": x,
+                             "heard_above_db_hl": (heard.get(ear) or {}).get(f),
                              "status": ((s.get("thresholds") or {}).get(ear) or {}).get(f"{f:g}", {}).get("status"),
                              "scale": scale, "reference": table, "verdict": v})
     for (n0, a0), (n1, a1) in zip(self_runs, self_runs[1:]):
