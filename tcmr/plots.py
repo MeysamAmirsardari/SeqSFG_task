@@ -13,24 +13,27 @@ from scipy import stats  # noqa: E402
 
 from tsync.logbook import read_jsonl  # noqa: E402
 
-from .config import Config, Condition  # noqa: E402
+from .config import NO_PRECURSORS, Config, Condition  # noqa: E402
 from .procedure import GUESS, Track  # noqa: E402
 
 def _style(cfg):
     """Colour and label for every condition: blues for comodulated ascending (darker = larger
-    step), orange for zigzag, greys for random envelopes."""
+    step), orange for zigzag, greys for random envelopes, near-black and grey for no precursors (P0)."""
     col, lab, order = {}, {}, []
     conds = cfg.condition_list()
     asc = sorted({c.dt_ms for c in conds if c.envelope == "co" and c.arrangement in ("ascending", "frozen")})
     cmap = matplotlib.colormaps["viridis"]
-    for c in sorted(conds, key=lambda c: (c.envelope == "ref", c.envelope != "co", c.arrangement != "sync",
+    for c in sorted(conds, key=lambda c: (c.envelope == "ref", c.envelope != "co",
+                                          c.arrangement != NO_PRECURSORS, c.arrangement != "sync",
                                           c.arrangement, c.dt_ms)):
         short = {"sync": "sync", "ascending": "asc", "zigzag": "zig", "frozen": "frozen",
-                 "reordered": "reord"}[c.arrangement]
+                 "reordered": "reord", NO_PRECURSORS: "P0"}[c.arrangement]
         lab[c.name] = f"{c.envelope} {short}" + (f" {c.dt_ms:g}" if c.dt_ms else "")
         if c.envelope == "ref":
             col[c.name] = "#7a5bbf"
             lab[c.name] = "band alone"
+        elif c.arrangement == NO_PRECURSORS:
+            col[c.name] = "#222222" if c.envelope == "co" else "#8c8c8c"
         elif c.envelope == "rand":
             col[c.name] = "#9aa4b2" if c.arrangement == "sync" else "#c9b28a"
         elif c.arrangement == "sync":
@@ -53,13 +56,13 @@ def session_figure(folder: Path, summ: dict, out: Path = None) -> Path:
     COL, LAB, ORDER = _style(cfg)
     conds = [c for c in ORDER if c in th]
     tracks = sorted({int(r["track"]) for r in main})
-    nrow = (min(len(tracks), 12) + 3) // 4
+    nrow = (min(len(tracks), 16) + 3) // 4
     fig = plt.figure(figsize=(15, 3.4 * (nrow + 1)))
     gs = fig.add_gridspec(nrow + 1, 4, hspace=0.55, wspace=0.35)
 
     # A: every track, level by trial
     for i, tid in enumerate(tracks):
-        ax = fig.add_subplot(gs[i // 4, i % 4]) if i < 12 else None
+        ax = fig.add_subplot(gs[i // 4, i % 4]) if i < 16 else None
         if ax is None:
             break
         rs = [r for r in main if int(r["track"]) == tid]
@@ -133,6 +136,9 @@ def session_figure(folder: Path, summ: dict, out: Path = None) -> Path:
     if zz:
         ax.plot([x for x, _ in zz], [y for _, y in zz], "s", color="#d0682e", ms=8,
                 label="re-ordered" if any(k.startswith("reordered") for k in cmr) else "zigzag")
+    p0 = cmr.get(f"{NO_PRECURSORS}_0")
+    if p0 is not None:                       # no precursors: the final burst alone
+        ax.axhline(p0, color="#222222", ls="--", lw=1.4, label=f"no precursors (P0) {p0:+.1f}")
     ax.axhline(0, color="k", lw=0.8)
     ax.axhspan(4, 7, color="0.85", alpha=0.6, zorder=0)
     ax.set_xlabel("step per row dT (ms); largest shift = 2 dT", fontsize=8)

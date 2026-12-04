@@ -125,7 +125,9 @@ def build(cfg: Config, cond: Condition, level_db: Optional[float], seed: Sequenc
 
     Patterns: `orders` gives one order (slot by band) per interval for a frozen trial (the session
     balances them over a track); without it they are drawn here, three different ones. With
-    `stems=True` the per-band signals (and the tone, last) are returned too, for checking."""
+    `stems=True` the per-band signals (and the tone, last) are returned too, for checking.
+
+    P0 (arrangement `none`): no precursors, each interval is lead + the final burst."""
     seed = tuple(int(s) for s in seed)
     asked = signal_interval
     rng = np.random.default_rng(list(seed))
@@ -140,6 +142,7 @@ def build(cfg: Config, cond: Condition, level_db: Optional[float], seed: Sequenc
     else:
         tone_band, tone_hz = cfg.target_band, cfg.tone_hz
     nb_ = len(cfg.bands_hz)
+    n_pre = cfg.precursors(cond.arrangement)     # n_precursors; 0 for P0, the final burst alone
     if cond.arrangement in PATTERNS:              # drawn only for patterns: fixed arrangements
         pool = cfg.orders()                       # regenerate exactly as before
         if cond.arrangement == "frozen":
@@ -152,12 +155,12 @@ def build(cfg: Config, cond: Condition, level_db: Optional[float], seed: Sequenc
         off = cfg.offsets_ms(cond.arrangement, cond.dt_ms)
     else:
         off = cfg.offsets_ms(cond.arrangement, cond.dt_ms)
-        slots = [[list(ARRANGEMENTS[cond.arrangement])] * cfg.n_precursors] * n_intervals
+        slots = [[list(ARRANGEMENTS[cond.arrangement])] * n_pre] * n_intervals
     if cfg.lead_ms is not None:
         lead = cfg.lead_ms / 1000
     else:
         lead = -min(off) / 1000 if min(off) < 0 else 0.0
-    span = lead + cfg.n_precursors * cfg.noi_ms / 1000 + cfg.burst_ms / 1000
+    span = lead + n_pre * cfg.noi_ms / 1000 + cfg.burst_ms / 1000
     pre, post, isi = 0.05, 0.1, cfg.isi_ms / 1000
     n_samples = int(math.ceil((pre + n_intervals * span + (n_intervals - 1) * isi + post) * sr))
     x = np.zeros(n_samples)
@@ -174,13 +177,13 @@ def build(cfg: Config, cond: Condition, level_db: Optional[float], seed: Sequenc
     phases = rng.uniform(0, 2 * math.pi, size=n_intervals)
     for iv in range(n_intervals):
         t0 = pre + iv * (span + isi) + lead          # time of the unshifted first precursor
-        target = t0 + cfg.n_precursors * cfg.noi_ms / 1000
-        for j in range(cfg.n_precursors + 1):
+        target = t0 + n_pre * cfg.noi_ms / 1000
+        for j in range(n_pre + 1):
             bursts = band_bursts(cfg, rng, cond.envelope == "co")
             for b, sig in enumerate(bursts):
                 if cond.envelope == "ref" and b != tone_band:   # reference: the tone's band alone
                     continue
-                if j == cfg.n_precursors:
+                if j == n_pre:
                     on = target
                 elif cond.arrangement in PATTERNS:
                     on = t0 + j * cfg.noi_ms / 1000 + slots[iv][j][b] * cond.dt_ms / 1000

@@ -11,6 +11,13 @@ Reported as well: the drop in CMR from sync to each step (positive = release los
 exist at a step, frozen minus re-ordered CMR (positive = the repeating pattern kept more release),
 with the same contrast on the comodulated thresholds alone.
 
+No precursors (P0, arrangement `none`, from S114 / tcmr_exp1e, 2026-12-03): the final burst alone,
+comodulated and random. Its CMR uses its own random baseline (rand_none_0), never an interpolated
+one. Reported against it: cmr_vs_p0_{key} = CMR at {key} minus CMR at P0 (positive = the precursors
+added release, negative = they took release away) and co_vs_p0_{key} = the comodulated threshold at
+{key} minus co at P0 (positive = harder than with no precursors); random_baseline_shift_none_0 is
+rand P0 minus rand sync.
+
 The top of the level range (2026-11-15). A track cannot go above max_db, so a listener whose
 threshold is near or above it is not measured like the others. Two things are reported:
 
@@ -23,7 +30,8 @@ threshold is near or above it is not measured like the others. Two things are re
                       beside it. CMR and every contrast that uses it are then bounds, not estimates.
 
 Both are flagged. Also flagged: a session that is not complete, a practice gate that was not
-passed, and a fit that did not converge.
+passed, a fit that did not converge, attention alerts, and a wrong answer on an easy trial (phase
+"easy", 2026-12-02: the comodulated sync condition at easy_db; never part of a threshold).
 """
 from __future__ import annotations
 
@@ -36,7 +44,7 @@ import numpy as np
 
 from tsync.logbook import read_jsonl
 
-from .config import Condition, Config
+from .config import NO_PRECURSORS, Condition, Config
 from .procedure import CEILING_CALLS, Track, fit
 
 
@@ -84,6 +92,8 @@ def summarize(folder: Path) -> dict:
     # random-envelope baseline at any step: measured where available, otherwise linear in dT
     # between the measured random conditions of the same arrangement (sync counts as dT = 0)
     def rand_at(arr, dt):
+        if arr == NO_PRECURSORS:                  # P0: its own baseline, or none
+            return th.get(f"rand_{NO_PRECURSORS}_0")
         pts = sorted({(0.0, th["rand_sync_0"])} if "rand_sync_0" in th else set())
         pts = sorted(set(pts) | {(c.dt_ms, th[c.name]) for c in cfg.condition_list()
                                  if c.envelope == "rand" and c.arrangement == arr and c.name in th})
@@ -98,7 +108,8 @@ def summarize(folder: Path) -> dict:
         if c.envelope != "co" or c.name not in th:
             continue
         key = f"{c.arrangement}_{c.dt_ms:g}"
-        r = rand_at("sync" if c.dt_ms == 0 else c.arrangement, c.dt_ms)
+        arr = c.arrangement if c.arrangement == NO_PRECURSORS else "sync" if c.dt_ms == 0 else c.arrangement
+        r = rand_at(arr, c.dt_ms)
         cmr[key] = None if r is None else r - th[c.name]
         if c.dt_ms > 0 and co_sync is not None:
             contrasts[f"shear_cost_{key}_db"] = th[c.name] - co_sync
@@ -107,9 +118,18 @@ def summarize(folder: Path) -> dict:
             a = g(f"co_ascending_{c.dt_ms:g}")
             if a is not None:
                 contrasts[f"order_cost_zigzag_vs_ascending_{c.dt_ms:g}_db"] = th[c.name] - a
+    p0 = f"{NO_PRECURSORS}_0"
     for key, v in list(cmr.items()):
-        if key != "sync_0" and v is not None and cmr.get("sync_0") is not None:
+        if key not in ("sync_0", p0) and v is not None and cmr.get("sync_0") is not None:
             contrasts[f"cmr_drop_{key}_db"] = cmr["sync_0"] - v
+    for c in cfg.condition_list():            # against no precursors (P0), where it was measured
+        key = f"{c.arrangement}_{c.dt_ms:g}"
+        if c.envelope != "co" or key == p0 or c.name not in th:
+            continue
+        if cmr.get(key) is not None and cmr.get(p0) is not None:
+            contrasts[f"cmr_vs_p0_{key}_db"] = cmr[key] - cmr[p0]
+        if g(f"co_{p0}") is not None:
+            contrasts[f"co_vs_p0_{key}_db"] = th[c.name] - th[f"co_{p0}"]
     for c in cfg.condition_list():
         if c.envelope == "co" and c.arrangement == "reordered":
             k_f, k_r = f"frozen_{c.dt_ms:g}", f"reordered_{c.dt_ms:g}"
@@ -119,7 +139,8 @@ def summarize(folder: Path) -> dict:
                 contrasts[f"learning_co_reordered_minus_frozen_{c.dt_ms:g}_db"] = \
                     th[c.name] - th[f"co_frozen_{c.dt_ms:g}"]
     for c in cfg.condition_list():
-        if c.envelope == "rand" and c.dt_ms > 0 and c.name in th and "rand_sync_0" in th:
+        if c.envelope == "rand" and (c.dt_ms > 0 or c.arrangement == NO_PRECURSORS) \
+                and c.name in th and "rand_sync_0" in th:
             contrasts[f"random_baseline_shift_{c.arrangement}_{c.dt_ms:g}_db"] = \
                 th[c.name] - th["rand_sync_0"]
     cmr.setdefault("sync_0", None)
@@ -174,6 +195,18 @@ def summarize(folder: Path) -> dict:
     for r in rows:
         if r["status"] != "ok":
             rep[r["reason"]] = rep.get(r["reason"], 0) + 1
+    alerts = {}
+    ev_path = Path(folder) / "events.jsonl"
+    for e in (read_jsonl(ev_path) if ev_path.exists() else []):
+        if e.get("event") == "attention_alert":
+            alerts[e.get("trigger")] = alerts.get(e.get("trigger"), 0) + 1
+    if alerts:
+        flags.append("attention alerts: " + ", ".join(f"{k} {v}" for k, v in sorted(alerts.items())))
+    easy = [r for r in rows if r["phase"] == "easy" and r["status"] == "ok"]
+    easy_right = sum(bool(r["correct"]) for r in easy)
+    if easy_right < len(easy):
+        flags.append(f"easy trials: {len(easy) - easy_right} of {len(easy)} wrong (at "
+                     f"{cfg.easy_db:g} dB, which an attentive listener almost never misses)")
     out = {"code": meta.get("code"), "status": meta.get("status"), "thresholds_db": th,
            "slope_sigma_db": f["sigma_db"], "reversal_thresholds_db": rev, "cmr_db": cmr, "cmr_vs_band_alone_db": cmr_ref, "thresholds_by_band_db": by_band,
            "contrasts_db": contrasts,
@@ -182,7 +215,9 @@ def summarize(folder: Path) -> dict:
            "main_trials": [len(main), planned], "max_db": cfg.max_db,
            "calls_above_max": calls, "at_ceiling": sorted(at_ceiling),
            "censored_at_max": {k: float(v) for k, v in censored.items()},
-           "repeated": rep, "volumes": vols, "flags": flags,
+           "repeated": rep, "attention_alerts": alerts,
+           "easy_correct": [easy_right, len(easy)] if easy else None,
+           "attention": meta.get("attention"), "volumes": vols, "flags": flags,
            "duration_min": rows[-1]["t_s"] / 60 if rows else None}
     (folder / "summary.json").write_text(json.dumps(out, indent=1, default=float))
     with open(folder / "thresholds.csv", "w", newline="") as fh:
@@ -214,8 +249,10 @@ def describe(s: dict) -> str:
     if s["ratings_mean"]:
         lines.append("  ratings (1 one sound .. 5 separate): " +
                      ", ".join(f"{k} {v:.1f}" for k, v in s["ratings_mean"].items()))
-    lines.append(f"  practice {s['practice_correct']}; repeated {s['repeated'] or 'none'}; "
-                 f"volumes {s['volumes']}")
+    easy = s.get("easy_correct")
+    lines.append(f"  practice {s['practice_correct']}; "
+                 + (f"easy trials {easy[0]}/{easy[1]} right; " if easy else "")
+                 + f"repeated {s['repeated'] or 'none'}; volumes {s['volumes']}")
     if s["duration_min"]:
         lines.append(f"  duration {s['duration_min']:.1f} min")
     lines += [f"  ! {x}" for x in s["flags"]]

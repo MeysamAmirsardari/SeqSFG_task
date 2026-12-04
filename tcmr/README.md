@@ -18,6 +18,7 @@ heard as one stream (Christiansen & Oxenham 2014, JASA 135:3520, doi 10.1121/1.4
 | sync | 0 0 0 0 0 | baseline |
 | ascending | −2 −1 0 +1 +2 | ordered sweep, low bands first |
 | zigzag | +2 −1 0 +1 −2 | same 1-kHz-to-flank lag at each frequency distance, not monotonic |
+| none | (no precursors) | P0: the final burst alone, from `tcmr_exp1e` (2026-12-03) |
 
 The 1-kHz band never moves. Each band's last gap before the final burst absorbs its offset; the
 smallest gap at ΔT = 20 ms is 22.5 ms.
@@ -136,6 +137,36 @@ Preset `tcmr_exp1` (hash `a5099394bbce529d`). It is plan C with three changes, a
 - **Hash:** `88f99b787a2fba3e`. No session was recorded under the earlier exp1c hashes; exp1 and exp1b are unchanged.
 - **Seeds:** 20261201–26 and the spare 20261299, checked under exp1c. Seed use is counted per preset, so `--seed next` starts again at 20261201.
 
+**`tcmr_exp1d` (2026-12-02), easy trials.** After S110 (seen on a phone, answering at random), the user asked for "a few easy trials, which if they respond wrong, alerts", adding no more than 30 seconds.
+- **What:** exp1c plus 4 easy trials (`easy_trials: 4`, `easy_db: 85`). Each is the comodulated sync condition with the tone at 85 dB, the top of the range.
+- **Where:** one in each quarter of the main part, at a place drawn from the session seed, never in the first round and never as the first trial after a break. It looks like any main trial: the same label, progress bar and feedback.
+- **A wrong answer** brings up the attention pause (see "Attention alerts" below). An easy trial left unanswered for 5 s is played again, as a main trial is.
+- **Why 85 dB:** attentive listeners' `co_sync_0` thresholds so far were 62–67 dB, so 85 dB is 18–23 dB above. On main trials 10 dB or more above their own thresholds, they were right 127 of 131 times (97%).
+  - So an attentive listener misses about 1 easy trial in 30. About 1 session in 8 would see one easy alert; 2 misses out of 4 would come in about 0.6% of sessions.
+  - Random answers miss 2 in 3, and 2 or more of the 4 in 89% of sessions.
+- **They count for nothing else:** phase `easy` (index 0–3, seed tag 9). They never enter a track, a threshold or the accuracy window. `analyze` reports them (`easy_correct`) and flags a miss.
+- **Time:** about 26 s (4 trials of 6.5 s).
+- **Main trials unchanged:** with the same seed and the same answers, exp1d plays exactly exp1c's main trials (`tests/test_tcmr_easy.py`).
+- **Hash:** `cce1c4c110acda8b`; exp1c keeps `88f99b787a2fba3e`.
+- **Seeds:** 20261227–20261250, checked under exp1d with uncalibrated levels. They come after exp1c's checked range, so no seed is shared between the two presets.
+
+**`tcmr_exp1e` (2026-12-03), no-precursor baseline (P0), from S114.** Exp 1 had no condition without precursors. So the CMR of the final burst alone was never measured, and a CMR at a step could not be called a gain or a loss caused by the precursors. This gap was found on 2026-12-03 while planning Exp 2.
+- **What:** exp1d plus two tracks at the end, `co_none_0` and `rand_none_0` (arrangement `none`). Each interval is the 80-ms lead and the synchronous 50-ms final burst, with the tone in that burst as usual. The two tracks are interleaved with the other 11, 32 trials each.
+- **Analysis:** CMR at P0 = rand P0 − co P0, measured against its own random baseline. `analyze` adds:
+  - `cmr_vs_p0_{step}`: CMR at a step minus CMR at P0. + means the precursors added release; − means they took it away.
+  - `co_vs_p0_{step}`.
+  - `random_baseline_shift_none_0`.
+  The session figure draws P0 as a dashed line in the CMR panel.
+- **The listener** sees one extra sentence before the main part: some trials are shorter, each sound being just the last pulse. Examples, training, practice and easy trials still use sync, never P0.
+- **Time:** a P0 trial takes about 3.3 s (1.34 s of sound), so the 64 P0 trials add about 3.5 min. S111 and S112 (exp1d) took 46–48 min in all, so expect about 50 min.
+- **Recorded data unchanged:**
+  - Every condition with precursors draws and renders exactly as before (golden hashes in `tests/test_tcmr_p0.py`).
+  - On 2026-12-03, all 5448 logged tcmr trials were rebuilt with the new code, with the same result as before the change: every listener session bit for bit. P00's sessions 01–04, recorded with pilot code, already differed before.
+  - exp1c and exp1d keep their hashes.
+  - Track ids 0–10 mean the same in exp1d and exp1e: the same seed, track, trial and level give the same sound.
+- **Hash:** `41de918b8ea8720b`.
+- **Seeds:** 20261251–20261274, checked under exp1e with uncalibrated levels. They come after exp1d's range, so no seed is shared.
+
 **Seeds.** 20261201 to 20261226 have passed `check` under the present hash (26 seeds: 2 pilots and 24 listeners).
 - `run --seed next` takes the lowest checked seed that no session of this preset has used yet.
 - A seed another listener already used is refused. A session stopped at the gate has used its seed too.
@@ -175,5 +206,17 @@ For an uncalibrated pilot, add `--uncalibrated` to `run`; the seeds are already 
   - No track of a pilot may be at ceiling. If one is, raise the level range in a new preset before recording.
 - **Thresholds above the range:** a fitted threshold above 85 dB is entered as 85 dB (see above). Run the primary test twice, with these values and without the listeners who have one in the four tracks of the primary outcome, and report both.
 - **Exclusions:** an incomplete session, fewer than 6 of 8 practice trials correct (the session stops itself), or audio dropouts in valid trials. Never exclude on CMR measured in the same tracks. P00 is reported separately.
+- **Data-quality rule (added 2026-12-02; applies to every listener, past and future).** It never looks at CMR. A complete session is left out of the primary test if any of these holds:
+  1. **Observed non-compliance.** The experimenter saw the listener not doing the task during the main part (for example on a phone, or asleep), written in the session's `experimenter_note.txt` the same day. An uncertain observation ("not sure") is a flag, not an exclusion.
+  2. **A lapse in attention.** In any quarter of the main trials (88 trials in a row), fewer than 55% are correct. In 20,000 simulated attentive listeners (11 interleaved 2-down 1-up tracks as in the preset, psychometric slopes 4-10 dB, 2% lapses), the lowest quarter fell below 0.557 in 0.1% of sessions; the median was 0.67. A lowest quarter below 0.61 (the 5th percentile) is a flag.
+  3. **The primary outcome is censored.** Any of its four tracks (`co_sync_0`, `rand_sync_0`, `co_frozen_40`, `rand_frozen_40`) is at ceiling.
+  - Excluded listeners are reported with their data, and the primary test is also reported with them included.
+  - **Disclosure:** written after S102-S110 had been recorded and analysed, prompted by S110. The 0.55 limit comes from the simulation, not from these listeners.
+  - **Applied on 2026-12-02:** S110 is excluded (rules 1, 2 and 3). Flags: S108 (lowest quarter 0.59), S107 (uncertain observation of sleep). S103, S105 and S109 meet every rule.
+- **Attention alerts (from 2026-12-02, after S110; on in `tcmr run` unless `--no-attention`).** In the main part, the task pauses and shows "Please stay focused. Please give the listening task your full attention. Press Space to continue." It never says what prompted it. Space works after 1.5 s.
+  - **No answer within 5 s** of the end of the third sound: the trial stops (logged as aborted, reason `attention`) and is played again after Space, as after a pause. Attentive listeners answered slower than 5 s 0-5 times a session (S103 0, S105 5, S107 3, S109 3); S108 did 54 times and S110 26 times.
+  - **At most 6 right in 20 main trials in a row:** a pause with the same text (the trials stand). In simulated attentive sessions (as for rule 2 above) 1.7% see one; 60 trials of random answers are caught 96% of the time, after a median of 19 trials. None of the listeners so far would have triggered it.
+  - **A wrong answer on an easy trial** (`tcmr_exp1d` only, see above): the same pause, trigger `easy`.
+  - Neither alert changes a sound, a level or the trial plan, so `tcmr_exp1c` keeps its hash (88f99b787a2fba3e) and its seeds. `session.json` records the settings (`attention`), `events.jsonl` each alert (`attention_alert`, with its trigger), and `analyze` counts them. Sessions before S111 ran without alerts.
 - **Eligibility is measured, not declared.** The only eligibility criterion is the hearing screen (`audiometry/README.md`); the only performance gate is the practice block above. There is no exclusion on any diagnosis, condition or demographic characteristic, self-reported or documented. In particular, a self-reported neurodevelopmental or auditory-processing condition (ASD, ADHD, APD, dyslexia) is **never** grounds for exclusion. Two reasons: the measure is a level difference at the ear through one fixed chain, which the audiometric screen already bounds; and no principled line separates such a condition from musicianship, bilingualism or anxiety, each of which has its own auditory-attention literature and none of which is screened here.
 - **Self-reported conditions are recorded and reported.** Every listener is asked the same intake question, in the same words, before the screen, with "prefer not to say" available; nothing is recorded from an unsolicited disclosure that is not asked of everyone. The answers are stored with the consent records, not in `data/`, and are reported as participant characteristics. Where a listener's self-report is relevant to a primary outcome, run the primary test twice, with and without them, and report both — as for a threshold above the range. Fix this before seeing any listener's d' or CMR.

@@ -418,3 +418,150 @@ def test_the_app_stops_after_a_failed_practice(tmp_path):
     assert [x["phase"] for x in rows] == ["example"] * 2 + ["practice"] * 3
     meta = json.loads((tmp_path / "s" / "session.json").read_text())
     assert meta["status"] == "practice_failed" and meta["practice"]["correct"] == 1
+
+
+# ------------------------------------------------------------------ attention alerts (2026-12-02)
+def _run_script(exp, answer):
+    """Drive a session script to the end; answer(play) -> Result. Returns the screen names seen."""
+    from tcmr.session import Play
+    gen, names = exp.script(), []
+    act = next(gen)
+    try:
+        while True:
+            if isinstance(act, Play):
+                act = gen.send(answer(act))
+            else:
+                names.append(act.name)
+                act = gen.send({"values": {}} if act.kind == "form" else {"key": act.keys[0]})
+    except StopIteration:
+        pass
+    return names
+
+
+def test_accuracy_alert_asks_for_focus_and_changes_nothing_else(tmp_path):
+    from tcmr.session import ATTENTION_WINDOW, Result, T
+    cfg = validate(Config().replace(trials_per_track=6, n_precursors=1, ratings=(), rating_reps=0))
+
+    def answer(play):                     # right outside the main part; wrong throughout it
+        s = play.trial.signal_interval
+        if play.mode != "respond":
+            return Result(status="ok")
+        return Result(status="ok", response=s if play.trial.phase != "main" else s % 3 + 1, rt_ms=600.0)
+    runs = {}
+    for on in (False, True):
+        w = Writer(tmp_path / f"s{on}", {"config": cfg.to_dict(), "code": "T1"})
+        exp = Experiment(cfg, w, 5, attention=on)
+        names = _run_script(exp, answer)
+        rows = [x["row"] for x in read_jsonl(tmp_path / f"s{on}" / "trials.jsonl")]
+        ev = [e for e in read_jsonl(tmp_path / f"s{on}" / "events.jsonl") if e.get("event") == "attention_alert"]
+        runs[on] = (names, rows, ev)
+    names, rows, ev = runs[True]
+    n_main = sum(1 for x in rows if x["phase"] == "main" and x["status"] == "ok")
+    assert names.count("attention") == n_main // ATTENTION_WINDOW == len(ev) > 0
+    assert all(e["trigger"] == "accuracy" and e["right"] == 0 for e in ev)
+    assert "attention" not in runs[False][0] and not runs[False][2]
+    # the same trials, levels and sounds with or without the alerts
+    key = lambda rr: [(x["phase"], x["level_db"], x["sha256"]) for x in rr]
+    assert key(rows) == key(runs[False][1])
+    assert T["attention"][1] == "Please give the listening task your full attention."
+
+
+def test_no_answer_in_5_s_pauses_asks_for_focus_and_replays_the_trial(tmp_path):
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtCore, QtGui, QtWidgets
+    from PySide6.QtCore import Qt
+    from tcmr.app import Runner, Window
+    from tcmr.session import T
+    from tsync.selftest import SilentEngine
+
+    cfg = validate(Config().replace(trials_per_track=1, n_precursors=1, practice_levels_db=(80.0,),
+                                    practice_min_correct=1, ratings=(), rating_reps=0, ready_ms=30,
+                                    feedback_ms=30, blank_ms=30, isi_ms=100.0, break_every_rounds=1))
+    w = Writer(tmp_path / "s", {"config": cfg.to_dict(), "code": "BOT"})
+    exp = Experiment(cfg, w, 11, attention=True)
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    win = Window()
+    win.resize(1000, 700)
+    win.show()
+    done = {}
+    r = Runner(win, exp, SilentEngine(cfg.sample_rate), None, lambda why: done.update(why=why),
+               read_volume=lambda: {"output_volume": 50, "muted": False, "readable": True},
+               no_answer_s=0.3)
+    keys = {"space": Qt.Key.Key_Space, "escape": Qt.Key.Key_Escape,
+            "1": Qt.Key.Key_1, "2": Qt.Key.Key_2, "3": Qt.Key.Key_3}
+
+    def press(k):
+        QtWidgets.QApplication.sendEvent(win, QtGui.QKeyEvent(
+            QtCore.QEvent.Type.KeyPress, keys[k], Qt.KeyboardModifier.NoModifier,
+            k if len(k) == 1 else ""))
+
+    st = {"last": None, "silenced": [], "overlays": []}
+
+    def bot():
+        s = r.state
+        if s == "form":
+            for f in win.form.fields:
+                wd = win.form.widgets[f["name"]]
+                if f["type"] == "int":
+                    wd.setValue(int(f.get("min", 0)) + 4)
+                elif f["type"] == "choice":
+                    wd.setCurrentIndex(1)
+            win.form.try_submit()
+        elif s == "overlay":
+            ov = r.view.get("overlay")
+            if ov and (not st["overlays"] or st["overlays"][-1] is not ov):
+                st["overlays"].append(ov)
+            press("space")                # too early is ignored; it continues after 1.5 s
+        elif s == "screen":
+            press(r.action.keys[0] if r.action.keys[0] in keys else "space")
+        elif s == "respond" and st["last"] is not r.play:
+            if r.play.trial.phase == "main":          # stay silent on the first two main trials
+                if any(x is r.play for x in st["silenced"]):
+                    return
+                if len(st["silenced"]) < 2:
+                    st["silenced"].append(r.play)
+                    return
+            st["last"] = r.play
+            press(str(r.play.trial.signal_interval))
+
+    t = QtCore.QTimer()
+    t.timeout.connect(bot)
+    t.start(15)
+    QtCore.QTimer.singleShot(10, r.start)
+    t_end = time.time() + 180
+    while "why" not in done and time.time() < t_end:
+        app.processEvents(QtCore.QEventLoop.ProcessEventsFlag.AllEvents, 20)
+        time.sleep(0.002)
+    t.stop()
+    assert done.get("why") == "complete"
+    ev = [e for e in read_jsonl(tmp_path / "s" / "events.jsonl") if e.get("event") == "attention_alert"]
+    assert [e["trigger"] for e in ev] == ["no_answer", "no_answer"]
+    assert len(st["overlays"]) == 2
+    title, body, style = st["overlays"][0]
+    assert title == T["attention"][0] and body.startswith(T["attention"][1]) and style == "alert"
+    assert "5" not in body and "answer" not in body.lower()      # it never says why
+    rows = [x["row"] for x in read_jsonl(tmp_path / "s" / "trials.jsonl")]
+    main = [x for x in rows if x["phase"] == "main"]
+    assert [x["reason"] for x in main if x["status"] != "ok"] == ["attention", "attention"]
+    assert sum(1 for x in main if x["status"] == "ok") == cfg.n_tracks * cfg.trials_per_track
+
+
+def test_run_records_the_attention_settings(tmp_path, monkeypatch):
+    import tcmr.app
+    from tcmr.cli import main
+    tiny = validate(Config().replace(trials_per_track=2, n_precursors=1))
+    path = tmp_path / "tiny.json"
+    path.write_text(json.dumps(tiny.to_dict()))
+    for flag, on in (([], True), (["--no-attention"], False)):
+        got = []
+        monkeypatch.setattr(tcmr.app, "run_app", lambda exp, *k, **kw: got.append((exp, kw)) or "complete")
+        _fake_audio(monkeypatch, [])
+        code = "A1" if on else "A2"
+        main(["run", "--config", str(path), "--code", code, "--data", str(tmp_path / "data"),
+              "--uncalibrated"] + flag)
+        exp, kw = got[0]
+        assert exp.attention is on and kw["no_answer_s"] == (5.0 if on else None)
+        meta = json.loads((tmp_path / "data" / code / "tcmr_session_01" / "session.json").read_text())
+        assert meta["attention"]["on"] is on and meta["attention"]["no_answer_s"] == 5.0
+        assert meta["attention"]["window"] == 20 and meta["attention"]["max_right"] == 6

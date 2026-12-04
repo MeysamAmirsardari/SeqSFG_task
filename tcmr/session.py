@@ -24,8 +24,8 @@ import numpy as np
 from tsync.logbook import now_iso, read_jsonl, write_json_atomic
 from tsync.text import QUESTIONNAIRE
 
-from .config import ARRANGEMENTS, PATTERNS, Condition, Config
-from .procedure import Track, make_order, make_tracks
+from .config import ARRANGEMENTS, NO_PRECURSORS, PATTERNS, Condition, Config, sync_condition
+from .procedure import Track, easy_positions, make_order, make_tracks
 from .stimulus import build, order_code, sha256
 
 FIELDS = ["row", "phase", "index", "attempt", "status", "reason", "condition", "envelope",
@@ -135,6 +135,22 @@ class Writer:
                 pass
 
 
+# OURS (2026-12-02): attention alerts in the main part, on in `tcmr run` unless --no-attention.
+# Neither changes a sound or the trial plan, so a preset keeps its hash. The screen only asks for
+# attention and focus; it never says what prompted it.
+ATTENTION_NO_ANSWER_S = 5.0     # no answer this long after the third sound: the app stops the trial,
+                                # asks for focus and plays it again after Space (as after a pause)
+ATTENTION_WINDOW = 20           # main trials in a row with at most ATTENTION_MAX_RIGHT right: a
+ATTENTION_MAX_RIGHT = 6         # pause asking for focus. Simulated attentive listeners: 1.7% of
+                                # sessions see one; 60 trials of random answers: 96% caught
+ATTENTION_MIN_S = 1.5           # Space continues only after this long
+
+
+def attention_meta(on: bool) -> dict:
+    return {"on": bool(on), "no_answer_s": ATTENTION_NO_ANSWER_S, "window": ATTENTION_WINDOW,
+            "max_right": ATTENTION_MAX_RIGHT, "since": "2026-12-02"}
+
+
 T = {
     "intro1": ("Listening for a tone in noise",
                "Each trial has three sounds, one after the other. Each is about a second of "
@@ -162,7 +178,10 @@ T = {
                           "start the main part anyway, or Q to stop."),
     "practice_rerun": ("Practice again", "Eight practice trials, once more. Answer with 1, 2 or 3."),
     "main": ("The main part", "About {minutes} minutes, with {breaks} short breaks."),
+    "main_p0": "\n\nSome trials are shorter: each of the three sounds is just that last pulse. "
+               "The task is the same: which one had the beep?",       # P0 presets only
     "rest": ("Short break", "Take a moment. Press Space when you are ready."),
+    "attention": ("Please stay focused", "Please give the listening task your full attention."),
     "rate": ("Last part: how did the noise sound?",
              "You will hear single noise sequences, without a beep. After each one, tell us how it "
              "sounded:\n\n1 = one single sound that pulses together\n5 = separate layers that "
@@ -229,26 +248,35 @@ def resume_blocked(cfg: Config, meta: dict, rows) -> str:
             f"{st['needed']} needed): it cannot be continued")
 
 
-def trial_seconds(cfg: Config, overhead_s: float = 2.3) -> float:
+def trial_seconds(cfg: Config, overhead_s: float = 2.3, cond: Optional[Condition] = None) -> float:
     """One main trial: the sound (three intervals and the gaps) plus the box, answer, feedback and
-    blank (2.3 s at a naive pace; P00 measured 1.9 s)."""
+    blank (2.3 s at a naive pace; P00 measured 1.9 s). With `cond`, that condition's trial: a P0
+    trial (no precursors) is shorter."""
     lead = cfg.lead_ms if cfg.lead_ms is not None else max(
         [-min(cfg.offsets_ms(c.arrangement, c.dt_ms)) for c in cfg.condition_list()] + [0.0])
-    span = lead + cfg.n_precursors * cfg.noi_ms + cfg.burst_ms
+    n_pre = cfg.n_precursors if cond is None else cfg.precursors(cond.arrangement)
+    span = lead + n_pre * cfg.noi_ms + cfg.burst_ms
     return (3 * span + 2 * cfg.isi_ms) / 1000 + overhead_s
 
 
 def main_minutes(cfg: Config) -> float:
-    return cfg.n_tracks * cfg.trials_per_track * trial_seconds(cfg) / 60
+    per_round = sum(c.tracks * trial_seconds(cfg, cond=c) for c in cfg.condition_list())
+    return (per_round * cfg.trials_per_track + cfg.easy_trials * trial_seconds(cfg)) / 60
 
 
 class Experiment:
     def __init__(self, cfg: Config, writer: Writer, seed: int, amplitude=None,
-                 resume_rows: Optional[List[dict]] = None):
+                 resume_rows: Optional[List[dict]] = None, attention: bool = False):
         self.cfg, self.w, self.seed, self.amp = cfg, writer, int(seed), amplitude
+        self.attention = bool(attention)       # the accuracy alert; the app does the no-answer one
+        self.recent: List[bool] = []           # the last main trials, right or wrong
         self.tracks = make_tracks(cfg)
         self.order = make_order(cfg, self.seed)
         self.order_plan = order_plan(cfg, self.seed)
+        self.easy_at = easy_positions(cfg, self.seed)   # the main trial each easy trial precedes
+        self.easy_done: set = set()
+        self.easy_attempts: Dict[int, int] = {}          # aborted tries of an easy trial (resume)
+        self.co0 = sync_condition(cfg, "co")
         self.done = 0
         self.rated = 0
         self.first_attempt = 0             # attempt number of the first main trial after a resume
@@ -263,6 +291,12 @@ class Experiment:
                     per.setdefault(int(r["track"]), []).append(bool(r["correct"]))
                 if r["phase"] == "rating" and r["status"] == "ok":
                     self.rated += 1
+                if r["phase"] == "easy":
+                    q = int(r["index"])
+                    if r["status"] == "ok":
+                        self.easy_done.add(q)
+                    else:
+                        self.easy_attempts[q] = self.easy_attempts.get(q, 0) + 1
             for t in self.tracks:
                 t.__init__(cfg, t.cond, t.id)
                 for c in per.get(t.id, []):
@@ -314,12 +348,28 @@ class Experiment:
                 continue
             return play, res, attempt
 
+    def _easy(self, i: int, total: int):
+        """The easy trials due before main trial i (procedure.easy_positions): the comodulated sync
+        condition at easy_db, shown as a main trial. A wrong answer asks for attention, as the
+        other alerts do; the trial enters no track, no threshold and no accuracy window."""
+        for q, p in enumerate(self.easy_at):
+            if p > i or q in self.easy_done:
+                continue
+            make = lambda a, q=q: self._play("easy", self.co0, self.cfg.easy_db, (self.seed, 9, q, a),
+                                             label="Main part", progress=i / total)
+            play, res, att = yield from self._until_ok(
+                make, lambda p_, r, a, q=q: self._log(p_, r, q, a), self.easy_attempts.get(q, 0))
+            right = self._log(play, res, q, att)
+            self.easy_done.add(q)
+            if not right and self.attention:
+                self.w.event("attention_alert", trigger="easy", easy_trial=q, main_trial=i)
+                yield Screen("attention", *T["attention"], min_s=ATTENTION_MIN_S)
+
     # ------------------------------------------------------------------------------------------
     def script(self) -> Generator:
         cfg = self.cfg
         cmap = {c.name: c for c in cfg.condition_list()}
-        co0 = next(c for c in cfg.condition_list() if c.envelope == "co" and c.dt_ms == 0)
-        r0 = next(c for c in cfg.condition_list() if c.envelope == "rand" and c.dt_ms == 0)
+        co0, r0 = sync_condition(cfg, "co"), sync_condition(cfg, "rand")
         total = len(self.order)
         if not self.resumed:
             res = yield Screen("about", "A few questions first", "Press Enter when you are done.",
@@ -389,8 +439,10 @@ class Experiment:
                 yield Screen("stopped", *T["stopped"], ("escape",), "end")
                 return
             n_breaks = (cfg.trials_per_track - 1) // max(cfg.break_every_rounds, 1)
+            p0 = any(c.arrangement == NO_PRECURSORS for c in cfg.condition_list())
             yield Screen("main", T["main"][0], T["main"][1].format(
-                minutes=int(round(main_minutes(cfg) / 5.0) * 5) or 5, breaks=n_breaks))
+                minutes=int(round(main_minutes(cfg) / 5.0) * 5) or 5, breaks=n_breaks)
+                + (T["main_p0"] if p0 else ""))
         else:
             yield Screen("resume", *T["resume"])
         per_round = cfg.n_tracks
@@ -400,6 +452,7 @@ class Experiment:
                     self.w.meta.get("last_break") != i:
                 self.w.meta["last_break"] = i
                 yield Screen("rest", *T["rest"], min_s=5.0, progress=i / total)
+            yield from self._easy(i, total)
             track = self.tracks[self.order[i]]
             k = len(track.steps)
             make = lambda a, track=track, k=k: self._play(
@@ -412,6 +465,13 @@ class Experiment:
             step = track.update(res.response == play.trial.signal_interval)
             self._log(play, res, i, att, track, step)
             self.done += 1
+            if self.attention:
+                self.recent = (self.recent + [res.response == play.trial.signal_interval])[-ATTENTION_WINDOW:]
+                if len(self.recent) == ATTENTION_WINDOW and sum(self.recent) <= ATTENTION_MAX_RIGHT:
+                    self.w.event("attention_alert", trigger="accuracy", right=int(sum(self.recent)),
+                                 of=ATTENTION_WINDOW, main_trial=i)
+                    self.recent = []
+                    yield Screen("attention", *T["attention"], min_s=ATTENTION_MIN_S)
         self.w.meta["tracks"] = {t.id: {"condition": t.cond.name, "final_level_db": t.level,
                                        "reversal_threshold_db": t.reversal_threshold(),
                                        "calls_above_max": t.calls_above_max}

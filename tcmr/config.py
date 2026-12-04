@@ -44,6 +44,13 @@ trials right than that is stopped after the practice; the main part never starts
 The noise is never frozen: every burst is new noise at its natural level. With `lead_ms` set, every
 interval opens `lead_ms` before the tone band's first burst whatever the condition, so the tone band
 sits at the same times in every trial and every trial has the same length.
+
+No precursors (P0, 2026-12-03). The arrangement `none` plays the final burst alone: no precursors,
+and the interval opens `lead_ms` before that burst, so a P0 trial is short (the three bursts with
+the usual silences between intervals). Comodulated and random P0 give the CMR of the final burst
+without any context, the baseline for what the precursors add or take away. It needs dT = 0 and a
+comodulated or random envelope. Examples, practice and easy trials keep using the sync condition.
+Added to Exp 1 from S114 (preset tcmr_exp1e); every other condition is built exactly as before.
 """
 from __future__ import annotations
 
@@ -57,7 +64,9 @@ ARRANGEMENTS: Dict[str, Tuple[int, ...]] = {
     "sync": (0, 0, 0, 0, 0),
     "ascending": (-2, -1, 0, 1, 2),
     "zigzag": (2, -1, 0, 1, -2),
+    "none": (0, 0, 0, 0, 0),              # P0: no precursors, only the final burst (2026-12-03)
 }
+NO_PRECURSORS = "none"
 PATTERNS = ("frozen", "reordered")        # drawn per interval (frozen) or per repetition
 FLANK_SLOTS = (-2, -1, 1, 2)
 NEW_DEFAULTS = {"lead_ms": None,           # fields added after sessions were recorded: left out of
@@ -65,7 +74,9 @@ NEW_DEFAULTS = {"lead_ms": None,           # fields added after sessions were re
                 "example_db": 80.0,
                 "warmup_levels_db": (),
                 "practice_reruns": 0,
-                "practice_override": False}
+                "practice_override": False,
+                "easy_trials": 0,
+                "easy_db": 85.0}
 
 
 class ConfigError(ValueError):
@@ -144,6 +155,11 @@ class Config:
     practice_min_correct: int = 0         # the practice gate: with fewer correct practice trials
                                           # than this the session stops before the main part
                                           # (0: no gate, as in every session before 2026-11-15)
+    easy_trials: int = 0                  # easy trials in the main part (2026-12-02): the
+                                          # comodulated sync condition at easy_db, one in each equal
+                                          # part of the main part; a wrong answer asks for attention.
+                                          # They never enter a track or a threshold
+    easy_db: float = 85.0
     ratings: Tuple[Tuple, ...] = (("sync", 0.0), ("ascending", 10.0), ("ascending", 20.0),
                                   ("zigzag", 10.0), ("zigzag", 20.0))
     rating_reps: int = 2
@@ -178,6 +194,10 @@ class Config:
                 o[b] = sl
             out.append(tuple(o))
         return out
+
+    def precursors(self, arrangement: str) -> int:
+        """Precursor bursts before the final burst: n_precursors, or none for P0."""
+        return 0 if arrangement == NO_PRECURSORS else self.n_precursors
 
     def burst_gap_ms(self, slot_from: int, slot_to: int, dt_ms: float) -> float:
         """Silence between a band's burst at slot_from and its next burst at slot_to, one onset
@@ -216,6 +236,13 @@ class Config:
             return cls.from_dict(json.load(f))
 
 
+def sync_condition(cfg: Config, envelope: str) -> Optional[Condition]:
+    """The condition the examples, practice and easy trials use: the first with this envelope at
+    0 ms that has precursors (P0 never stands in for it)."""
+    return next((c for c in cfg.condition_list() if c.envelope == envelope and c.dt_ms == 0
+                 and c.arrangement != NO_PRECURSORS), None)
+
+
 def validate(cfg: Config) -> Config:
     if len(cfg.bands_hz) != 5:
         raise ConfigError("the arrangements are defined for five bands")
@@ -228,6 +255,8 @@ def validate(cfg: Config) -> Config:
             raise ConfigError(f"unknown arrangement {c.arrangement}")
         if c.envelope not in ("co", "rand", "ref"):
             raise ConfigError("envelope must be co, rand or ref (the tone's band alone)")
+        if c.arrangement == NO_PRECURSORS and (c.dt_ms != 0 or c.envelope not in ("co", "rand")):
+            raise ConfigError(f"{c.name}: no precursors (P0) needs dT = 0 and a co or rand envelope")
         for o in cfg.offsets_ms(c.arrangement, c.dt_ms):
             gap = cfg.noi_ms - o - cfg.burst_ms
             if gap < cfg.min_gap_ms:
@@ -236,6 +265,8 @@ def validate(cfg: Config) -> Config:
     for a, d in cfg.ratings:
         if a not in ARRANGEMENTS and a not in PATTERNS:
             raise ConfigError(f"unknown rating arrangement {a}")
+        if a == NO_PRECURSORS:
+            raise ConfigError("a rated sequence needs precursors")
     if patterned:
         if cfg.tone_bands:
             raise ConfigError("patterns keep the tone band at offset 0: the tone's band cannot be "
@@ -269,6 +300,15 @@ def validate(cfg: Config) -> Config:
         raise ConfigError("a warm-up level outside the level range")
     if not cfg.min_db <= cfg.example_db <= cfg.max_db:
         raise ConfigError("example level outside the level range")
+    if not 0 <= cfg.easy_trials <= 8:
+        raise ConfigError("easy_trials must lie between 0 and 8")
+    if cfg.easy_trials:
+        if not cfg.min_db <= cfg.easy_db <= cfg.max_db:
+            raise ConfigError("easy level outside the level range")
+        if sync_condition(cfg, "co") is None:
+            raise ConfigError("easy trials need a comodulated condition at 0 ms")
+        if cfg.n_tracks * cfg.trials_per_track // cfg.easy_trials <= cfg.n_tracks:
+            raise ConfigError("too few main trials for that many easy trials")
     if not cfg.min_db <= cfg.start_db <= cfg.max_db:
         raise ConfigError("start level outside the level range")
     if len(cfg.steps_db) != len(cfg.step_change_after) + 1:

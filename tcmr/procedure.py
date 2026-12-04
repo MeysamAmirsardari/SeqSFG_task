@@ -125,6 +125,22 @@ def make_order(cfg: Config, seed: int) -> List[int]:
     return order
 
 
+def easy_positions(cfg: Config, seed: int) -> List[int]:
+    """Where the easy trials go (cfg.easy_trials): the main trial (0-based) each one comes right
+    before. One in each equal part of the main part, at a place drawn from the session seed, never
+    in the first round and never as the first trial after a break."""
+    n = int(cfg.easy_trials)
+    total = cfg.n_tracks * cfg.trials_per_track
+    brk = cfg.n_tracks * max(cfg.break_every_rounds, 1)
+    rng = np.random.default_rng([int(seed), 47])
+    out: List[int] = []
+    for q in range(n):
+        lo, hi = max(q * total // n, cfg.n_tracks), (q + 1) * total // n
+        cands = [p for p in range(lo, hi) if p % brk] or list(range(lo, hi))
+        out.append(int(rng.choice(cands)))
+    return out
+
+
 # ----------------------------------------------------------------------------------------------
 def _p(level, mu, sigma, lapse):
     return GUESS + (1 - GUESS - lapse) * stats.norm.cdf((np.asarray(level) - mu) / sigma)

@@ -21,7 +21,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from tsync.system import volume_settings
 from tsync.ui import C, FormPage, _font
 
-from .session import Play, Result, Screen
+from .session import ATTENTION_MIN_S, T, Play, Result, Screen
 
 MAC = {18: "1", 19: "2", 20: "3", 21: "4", 23: "5", 83: "1", 84: "2", 85: "3", 86: "4", 87: "5",
        123: "left", 125: "down", 124: "right", 49: "space", 36: "return", 76: "return",
@@ -155,8 +155,10 @@ class Window(QtWidgets.QWidget):
 
 class Runner(QtCore.QObject):
     def __init__(self, win, exp, engine, locked_volume, on_exit: Callable[[str], None],
-                 read_volume=volume_settings, visual_offset_s: float = 0.0, set_volume=None):
+                 read_volume=volume_settings, visual_offset_s: float = 0.0, set_volume=None,
+                 no_answer_s: Optional[float] = None):
         super().__init__()
+        self.no_answer_s = no_answer_s           # main part: no answer this long asks for focus
         self.win, self.exp, self.eng, self.cfg = win, exp, engine, exp.cfg
         self.locked, self.on_exit, self.read_volume = locked_volume, on_exit, read_volume
         self.vis = float(visual_offset_s)        # extra output delay (Bluetooth) for the boxes
@@ -311,6 +313,16 @@ class Runner(QtCore.QObject):
             self.state = "respond"
             self.t_open = time.perf_counter()
             self._paint(prompt="Which sound had the beep?", style="text")
+            if self.no_answer_s and getattr(self.play.trial, "phase", "") in ("main", "easy"):
+                self._at(self.t_open + self.no_answer_s, self._no_answer)
+
+    def _no_answer(self):
+        """No answer `no_answer_s` after the sounds, in the main part (easy trials included): the
+        trial stops (aborted, reason "attention") and is played again after Space, as after a
+        pause. The screen asks for attention only; it does not say why."""
+        if self.state == "respond":
+            self.exp.w.event("attention_alert", trigger="no_answer", after_s=self.no_answer_s)
+            self._interrupt("attention")
 
     def _answer(self, resp, t_key):
         self.state = "feedback"
@@ -365,11 +377,17 @@ class Runner(QtCore.QObject):
         self.over = then
         self.state = "overlay"
         self.t_over = time.perf_counter()
+        self.over_min_s = ATTENTION_MIN_S if why == "attention" else 0.4
         self.exp.w.event("overlay", why=why)
-        title, body = (("Experimenter menu", "Space = continue\nQ = save and quit")
-                       if why == "operator" else ("Paused", "Press Space to continue."))
+        style = "menu"
+        if why == "operator":
+            title, body = "Experimenter menu", "Space = continue\nQ = save and quit"
+        elif why == "attention":
+            title, body, style = T["attention"][0], T["attention"][1] + "\n\nPress Space to continue.", "alert"
+        else:
+            title, body = "Paused", "Press Space to continue."
         self.win.stack.setCurrentIndex(0)
-        self._paint(overlay=(title, body, "menu"))
+        self._paint(overlay=(title, body, style))
 
     def on_key(self, e):
         t = time.perf_counter()
@@ -387,7 +405,7 @@ class Runner(QtCore.QObject):
         if st == "overlay":
             if k == "q" and self.view.get("overlay", ("",))[0] == "Experimenter menu":
                 self.quit("operator_quit")
-            elif k == "space" and t - self.t_over > 0.4:
+            elif k == "space" and t - self.t_over > getattr(self, "over_min_s", 0.4):
                 self._paint(overlay=None)
                 kind, val = self.over
                 if kind == "advance":
@@ -482,7 +500,7 @@ class Runner(QtCore.QObject):
 
 
 def run_app(exp, engine, locked_volume, fullscreen=True, visual_offset_s: float = 0.0,
-            set_volume=None) -> str:
+            set_volume=None, no_answer_s: Optional[float] = None) -> str:
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     win = Window()
     out = {}
@@ -492,7 +510,7 @@ def run_app(exp, engine, locked_volume, fullscreen=True, visual_offset_s: float 
         QtCore.QTimer.singleShot(200, app.quit)
 
     r = Runner(win, exp, engine, locked_volume, done, visual_offset_s=visual_offset_s,
-               set_volume=set_volume)
+               set_volume=set_volume, no_answer_s=no_answer_s)
     if fullscreen:
         win.showFullScreen()
         app.setOverrideCursor(Qt.CursorShape.BlankCursor)

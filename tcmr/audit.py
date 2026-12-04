@@ -2,11 +2,13 @@
 
 A session's sounds are fixed by its seed except for the tone level, which the tracks choose. So
 every planned trial (the examples, the practice, every trial of every track and its first repeat
-after a pause, the ratings) is drawn here exactly as the session will draw it, and checked:
+after a pause, the easy trials and their first repeat, the ratings) is drawn here exactly as the
+session will draw it, and checked:
 
   timing     each band's own signal is non-zero only inside its scheduled bursts, to the sample:
              precursor j of band b at lead + j x NOI + slot x dT, the final burst at lead + n x NOI
-             in every band; the tone band at the same samples in every trial; one trial length
+             in every band (n = 0 for P0, the final burst alone); the tone band at the same samples
+             in every trial; one trial length (P0 trials: one length of their own)
   silence    at least min_gap_ms between two bursts of one band, the final burst included
   orders     frozen: one order for every precursor of an interval, the tone band at 0, three
              different orders in a trial, the orders the session plan assigns, each of the 24
@@ -30,7 +32,8 @@ from typing import Dict, List, Optional
 
 import numpy as np
 
-from .config import ARRANGEMENTS, FLANK_SLOTS, PATTERNS, Condition, Config, validate
+from .config import (ARRANGEMENTS, FLANK_SLOTS, NO_PRECURSORS, PATTERNS, Condition, Config,
+                     sync_condition, validate)
 from .procedure import make_order, make_tracks
 from .stimulus import build, sha256
 
@@ -42,8 +45,7 @@ def planned(cfg: Config, seed: int, attempts=(0, 1)) -> List[dict]:
     from .session import order_plan
     plan = order_plan(cfg, seed)
     conds = cfg.condition_list()
-    co0 = next(c for c in conds if c.envelope == "co" and c.dt_ms == 0)
-    r0 = next(c for c in conds if c.envelope == "rand" and c.dt_ms == 0)
+    co0, r0 = sync_condition(cfg, "co"), sync_condition(cfg, "rand")
     out = []
     for i, (c, iv) in enumerate(((co0, 2), (r0, 3))):
         out.append(dict(phase="example", cond=c, levels=(cfg.example_db,), seed=(seed, 1, i, 0), n=3,
@@ -62,6 +64,10 @@ def planned(cfg: Config, seed: int, attempts=(0, 1)) -> List[dict]:
                                 seed=(seed, 6, t.id, k, a), n=3, signal=None,
                                 orders=plan[t.id][k] if t.id in plan else None,
                                 track=t.id, k=k, attempt=a))
+    for q in range(int(cfg.easy_trials)):
+        for a in attempts:
+            out.append(dict(phase="easy", cond=co0, levels=(cfg.easy_db,), seed=(seed, 9, q, a), n=3,
+                            signal=None, orders=None))
     items = [(a, d) for a, d in cfg.ratings for _ in range(cfg.rating_reps)]
     rng = np.random.default_rng([seed, 77])
     for j, idx in enumerate(rng.permutation(len(items))):
@@ -80,15 +86,16 @@ def schedule(cfg: Config, tr) -> Dict[int, List[int]]:
     else:
         off = cfg.offsets_ms(tr.arrangement, tr.dt_ms)
         lead = -min(off) / 1000 if min(off) < 0 else 0.0
-    span = lead + cfg.n_precursors * cfg.noi_ms / 1000 + cfg.burst_ms / 1000
+    n_pre = cfg.precursors(tr.arrangement)
+    span = lead + n_pre * cfg.noi_ms / 1000 + cfg.burst_ms / 1000
     bands = [tr.tone_band] if tr.envelope == "ref" else list(range(len(cfg.bands_hz)))
     out: Dict[int, List[int]] = {b: [] for b in bands}
     for iv in range(tr.n_intervals):
         t0 = PRE_S + iv * (span + cfg.isi_ms / 1000) + lead
-        for j in range(cfg.n_precursors + 1):
+        for j in range(n_pre + 1):
             for b in bands:
-                if j == cfg.n_precursors:
-                    on = t0 + cfg.n_precursors * cfg.noi_ms / 1000
+                if j == n_pre:
+                    on = t0 + n_pre * cfg.noi_ms / 1000
                 else:
                     sl = ARRANGEMENTS[tr.arrangement][b] if fixed else tr.slots[iv][j][b]
                     on = t0 + j * cfg.noi_ms / 1000 + sl * tr.dt_ms / 1000
@@ -138,12 +145,12 @@ def check_trial(cfg: Config, item: dict, amplitude=None, tol_comod: float = 0.02
             probs.append(f"band {b}: sound outside its scheduled bursts")
         starts = sorted(sch[b])
         gaps = [(s2 - (s1 + nb)) / sr * 1000 for s1, s2 in zip(starts, starts[1:])]
-        per = cfg.n_precursors + 1
+        per = cfg.precursors(tr.arrangement) + 1
         within = [g for k, g in enumerate(gaps) if (k + 1) % per != 0]   # not across intervals
         if within and min(within) < cfg.min_gap_ms - 1e-6:
             probs.append(f"band {b}: only {min(within):.1f} ms between two of its bursts")
     # the final burst: synchronous in every band, in every interval
-    per = cfg.n_precursors + 1
+    per = cfg.precursors(tr.arrangement) + 1
     for iv in range(tr.n_intervals):
         finals = {sch[b][iv * per + per - 1] for b in sch}
         if len(finals) != 1 or int(round(tr.target_on_s[iv] * sr)) not in finals:
@@ -228,16 +235,24 @@ def audit(cfg: Config, seed: int, amplitude=None, attempts=(0, 1), progress=None
         if progress and (n + 1) % 50 == 0:
             progress(n + 1, len(items))
     main = [(it, r) for it, r in results if it["phase"] == "main"]
-    # one trial length, one interval window, one tone-band schedule in every main trial
-    lengths = {r["n_samples"] for _, r in main}
-    windows = {tuple(r["window_s"]) for _, r in main}
-    tone_sched = {r["tone_band_starts"] for _, r in main}
-    if len(lengths) != 1:
-        problems.append(f"main trials have {len(lengths)} different lengths")
-    if cfg.lead_ms is not None and len(windows) != 1:
-        problems.append("interval windows differ between conditions")
-    if cfg.lead_ms is not None and len(tone_sched) != 1:
-        problems.append("the tone band's bursts move between conditions")
+    # one trial length, one interval window, one tone-band schedule in every main trial (and in
+    # every easy trial, which must look like one). P0 trials (no precursors) are shorter by design:
+    # the same holds among them
+    looks = [(it, r) for it, r in results if it["phase"] in ("main", "easy")]
+    lengths = {r["n_samples"] for _, r in looks}
+    seq = [r for it, r in looks if it["cond"].arrangement != NO_PRECURSORS]
+    p0 = [r for it, r in looks if it["cond"].arrangement == NO_PRECURSORS]
+    windows = {tuple(r["window_s"]) for r in seq}
+    for group, tag in ((seq, ""), (p0, "P0 ")):
+        if not group:
+            continue
+        n_len = len({r["n_samples"] for r in group})
+        if n_len != 1:
+            problems.append(f"{tag}main trials have {n_len} different lengths")
+        if cfg.lead_ms is not None and len({tuple(r["window_s"]) for r in group}) != 1:
+            problems.append(f"{tag}interval windows differ between conditions")
+        if cfg.lead_ms is not None and len({r["tone_band_starts"] for r in group}) != 1:
+            problems.append(f"{tag}the tone band's bursts move between conditions")
     # orders over each frozen track: each of the 24 equally often
     balance = {}
     for t in make_tracks(cfg):
@@ -279,6 +294,8 @@ def describe(rep: dict) -> str:
     L = [f"seed {rep['seed']}  {rep['config']} ({rep['config_hash']}), {rep['amplitude']} levels",
          "  trials checked: " + ", ".join(f"{k} {v}" for k, v in rep["trials_checked"].items())
          + f"  (main trials at attempts {rep['attempts']}, each at the lowest and highest tone level)",
+         f"  trial length: {rep['trial_samples']} samples (a second, shorter one: P0 trials); "
+         f"interval window {rep['interval_window_s']} s" if len(rep["trial_samples"]) > 1 else
          f"  one trial length: {rep['trial_samples']} samples; interval window {rep['interval_window_s']} s",
          f"  tallest peak {rep['peak_max']:.3f} (limit 0.95, so no trial is redrawn)",
          f"  comodulated bands: largest difference between bands {rep['comod_worst']:.2e} of a burst"

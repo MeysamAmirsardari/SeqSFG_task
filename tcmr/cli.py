@@ -25,7 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .config import PATTERNS, Condition, Config, validate
+from .config import NO_PRECURSORS, PATTERNS, Condition, Config, validate
 from .stimulus import band_envelopes, build
 
 PRESET = Path(__file__).resolve().parent / "configs" / "tcmr_main.json"
@@ -139,7 +139,9 @@ def cmd_design(a):
         off = cfg.offsets_ms(c.arrangement, c.dt_ms)
         gap = min(cfg.noi_ms - o - cfg.burst_ms for o in off)
         how = {"frozen": "shuffled, one order per interval", "reordered": "shuffled every repetition"}
-        if c.arrangement in PATTERNS:
+        if c.arrangement == NO_PRECURSORS:
+            print(f"  {c.name:<20} x{c.tracks}  no precursors (P0): the final burst alone")
+        elif c.arrangement in PATTERNS:
             print(f"  {c.name:<20} x{c.tracks}  offsets {sorted(off)} ms ({how[c.arrangement]}); "
                   f"smallest gap before the final burst {gap:g} ms")
         else:
@@ -591,7 +593,8 @@ def cmd_run(a):
                       f"({stored.get('name')}, {stored.get('burst_level')} bursts)")
             cfg = was
         rows = [r["row"] for r in read_jsonl(folder / "trials.jsonl")]
-        exp = Experiment(cfg, w, w.meta["session_seed"], amp, resume_rows=rows)
+        exp = Experiment(cfg, w, w.meta["session_seed"], amp, resume_rows=rows,
+                         attention=not a.no_attention)
     else:
         if a.seed is not None:             # a seed whose every trial was checked beforehand
             from tsync.design import clean_code
@@ -633,10 +636,13 @@ def cmd_run(a):
             extra["seed_check"] = {"report": str(rp), "ok": True, "trials_checked": rep["trials_checked"]}
             print(f"seed {a.seed}: every planned trial was checked ({rp.name})")
         w, seed = new_session(cfg, a.data, a.code, extra, seed=a.seed)
-        exp = Experiment(cfg, w, seed, amp)
+        exp = Experiment(cfg, w, seed, amp, attention=not a.no_attention)
         if w.meta.get("tcmr_dirty"):
             print("! the tcmr folder has uncommitted changes. This session records their hash "
                   "(and the diff of tracked files), but commit before a listener whose data will count.")
+    from .session import ATTENTION_NO_ANSWER_S, attention_meta
+    w.meta["attention"] = attention_meta(not a.no_attention)
+    w.save()
     print(f"session: {w.folder}  (output {dev['name']}, stream latency "
           f"{info['latency_s'] * 1000:.0f} ms)")
     locked = None if a.allow_volume_change or not vol.get("readable") else vol["output_volume"]
@@ -646,7 +652,8 @@ def cmd_run(a):
         from tsync.system import set_output_volume
         why = run_app(exp, eng, locked, fullscreen=not a.windowed,
                       visual_offset_s=a.visual_offset_ms / 1000.0,
-                      set_volume=set_output_volume if a.volume is not None else None)
+                      set_volume=set_output_volume if a.volume is not None else None,
+                      no_answer_s=None if a.no_attention else ATTENTION_NO_ANSWER_S)
     finally:
         awake.stop()
         eng.stop()
@@ -727,6 +734,10 @@ def main(argv=None):
                                  "the lowest checked seed that no session has used yet")
             sp.add_argument("--reuse-seed", action="store_true",
                             help="allow a seed another listener already used")
+            sp.add_argument("--no-attention", action="store_true",
+                            help="no attention alerts (on by default since 2026-12-02: no answer "
+                                 "within 5 s, or at most 6 right in 20 main trials, pauses the "
+                                 "task and asks for focus)")
     sp = p("simulate", cmd_simulate)
     sp.add_argument("--data", default="data_tcmr/sim")
     sp.add_argument("--code", default="SIM01")
