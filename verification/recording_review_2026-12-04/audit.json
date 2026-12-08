@@ -1,0 +1,1359 @@
+{
+  "sources": {
+    "data/S102/tcmr_session_03/session.json": "fa44530ea13110ca61e6ebcb6ebd577c88c407794e8a856ef2d10487986bb995",
+    "data/S102/tcmr_session_03/trials.jsonl": "46a2c61737a15451fa14f8b1118b35a9c281f7b77d405f02fa4068ad156a0cf6",
+    "data/S102/tcmr_session_03/summary.json": "8e51942e76e2ad0b6b182d33c401c40404ab134295554bcb75dce9657c7e500a",
+    "data/S103/tcmr_session_02/session.json": "bfaa94f321eff4f436a3accb02685d6d0f26e032e41898818d1669a7c5f69563",
+    "data/S103/tcmr_session_02/trials.jsonl": "702d5d96d0bd7da6d545f632856327b3db68529b81afe706a49cef795da7e11b",
+    "data/S103/tcmr_session_02/summary.json": "51f3784b174057a1c26cdfd137edd4c7c025121308f7e59c3f33568e24cf3b6e",
+    "data/S105/tcmr_session_02/session.json": "0160767e4e9a52672c4b98804289534ea62d4af8eedf28af4149b3ce20cc95a7",
+    "data/S105/tcmr_session_02/trials.jsonl": "37df7a639e2eb6e83cc69b37d538ed2cb4cf70e57366f107293b340d8ce0b014",
+    "data/S105/tcmr_session_02/summary.json": "5cbc3ffc69a98122c29da51cf1666a3e71b4024ff8f43410f59711714686d49c",
+    "data/S106/tcmr_session_01/session.json": "58f7a356585e44768a25c5fa303063b119e173e2628ddb3e01f72df03b30b114",
+    "data/S106/tcmr_session_01/trials.jsonl": "a5dad0bf5fa9ec1da497df050908f09038e5052ad33f6a7ec8e679c4aab72085",
+    "data/S106/tcmr_session_01/summary.json": "c834b39955c43ca638fd9d358cbce44d7766782f657f79f6bf3fb8094c66d8ee",
+    "data/S107/tcmr_session_01/session.json": "c32e0034863923b39d73875cc5f913b2a9c7cae59f9d73e8ae15a564d5593c0a",
+    "data/S107/tcmr_session_01/trials.jsonl": "07042951788e1922b09da6e31ccc8a354f9c323f65b9d54cdcd00d04b89ba5d0",
+    "data/S107/tcmr_session_01/summary.json": "2c551c74e99ae6f19199ebe85f38f2a40c33928b9b428a399107d13c52a628ad",
+    "data/S108/tcmr_session_02/session.json": "8c6ef1b125da56ea5142feba7da79c9204fb94392113d5c8bb4bf3b1abd13e28",
+    "data/S108/tcmr_session_02/trials.jsonl": "30b1b1adc3aa12b7fc83479b08d0080c0d2285806c30bc442256fab20628c105",
+    "data/S108/tcmr_session_02/summary.json": "6c9118406fb22ae27480e353e0216ce976ba18dd0878e04f6f7c522260c02a41",
+    "data/S109/tcmr_session_01/session.json": "edcd7b490d00952ac23c6ba4406964f1cbafa2684256da900db974b22e61bae2",
+    "data/S109/tcmr_session_01/trials.jsonl": "1d97c75cdd4ac30160c942e63c6097738194f09ab88ed6f273abac07eb6e1e3e",
+    "data/S109/tcmr_session_01/summary.json": "c17a68a0a26084dbcf17d29cb2f3b0cb599386909daf58f7cd2a58533d55d126",
+    "data/S110/tcmr_session_02/session.json": "bd3537c6cc1cc2ad4c9906faabc0efbe71bbac2d43101c0922515dd9c06f1405",
+    "data/S110/tcmr_session_02/trials.jsonl": "552911d7b3531c3dea38a60e65789577a4e50a0b3103bc878065905c2c4683f7",
+    "data/S110/tcmr_session_02/summary.json": "1d71f5a1c0361adab3ffcfb972e8706b53882594c076ab3e78852d723664ce5b",
+    "data/S111/tcmr_session_01/session.json": "eed9556520ec2e1341a34721044d7e8504e4521f1d1a2a6111be02214177d142",
+    "data/S111/tcmr_session_01/trials.jsonl": "87233948c3708bf12751e934b128e016506feda1e8bdc9a340d90567bd9f1aee",
+    "data/S111/tcmr_session_01/summary.json": "204acb0074364a9cefdc780fd08794793353b9b9f1e258114c5bbbe649f43d9c",
+    "data/S112/tcmr_session_01/session.json": "b7ef3d93b8557c558549cebf2822d9ec16a81c03dc728acff14431d40f894b39",
+    "data/S112/tcmr_session_01/trials.jsonl": "6e9eb027ddfe7a8a8fd5c1237a5cd22844a7e1ceb2e04f612c9c22394368d5db",
+    "data/S112/tcmr_session_01/summary.json": "b59340b2358f04be385fc5da4fc1a316d28a5d4772a9e1640a82a08d57600e09",
+    "data/S113/tcmr_session_01/session.json": "1a4e7a69b9990ea46a8be404b12c2dcf21fb744582383af1bd0a71956ada49cf",
+    "data/S113/tcmr_session_01/trials.jsonl": "a6ee751f9ba914ee73490bfc4ebef44ff52fcd8b0c5c9ae213d0f27de32d0134",
+    "data/S113/tcmr_session_01/summary.json": "30f789c0ce4310aadd5d71a2f76947eddedb9a188bd1276ee0f6ab7c406f05b0",
+    "data/S114/tcmr_session_01/session.json": "f6dab5ee651b563bc60f18d666555ece370fc49d6f03c58eab7b4b00a7ce41b9",
+    "data/S114/tcmr_session_01/trials.jsonl": "2b65cc7bef9c0ee02f8505d89db411c246a55c4cd1ba978faf4023ac41428e2d",
+    "data/S114/tcmr_session_01/summary.json": "e242b271fb5553a3283fede63af37a431036d89def5a411866d0eacaa6ec19ef",
+    "data/S115/tcmr_session_01/session.json": "75fab13575fb01bfa4a55fe312b9954ab573c502f7b6ce5ec058bf06ed343fe0",
+    "data/S115/tcmr_session_01/trials.jsonl": "aac1c7fb1bfe2501c921162b1cde3678d078e0293921f9f3fdf611b9a4720e5a",
+    "data/S115/tcmr_session_01/summary.json": "126ac03f69e6e628b07a568eda865255e89f5809db6506775c24d5a30283ba57"
+  },
+  "participants": [
+    {
+      "code": "S102",
+      "folder": "data/S102/tcmr_session_03",
+      "preset": "tcmr_exp1b",
+      "main_trials": 352,
+      "accuracy": 0.7528409090909091,
+      "cmr_sync_0": -1.210903438097489,
+      "cmr_frozen_5": 5.301732040891977,
+      "cmr_frozen_10": 0.9942065179297117,
+      "cmr_frozen_20": 4.53602340317218,
+      "cmr_frozen_40": -10.302310169086809,
+      "drop_0_40": 9.09140673098932,
+      "co_change_40_0": 1.481442462504873,
+      "rand_change_40_0": -7.609964268484447,
+      "ref_minus_co_sync": 1.6753867303000334,
+      "reversal_drop_0_40": 8.666666666666657,
+      "reversal_cmr_5": 4.333333333333329,
+      "minimum_quarter_accuracy": 0.7272727272727273,
+      "rt_over_5s": 0,
+      "underflows_valid": 0,
+      "common11_drop_0_40": 9.09140673098932,
+      "converged": true,
+      "summary_max_error": 0.0,
+      "track_replay_mismatches": 0,
+      "thresholds": {
+        "rand_frozen_20": 73.49192183454477,
+        "co_frozen_20": 68.95589843137259,
+        "co_frozen_10": 69.20701550506132,
+        "rand_frozen_10": 70.20122202299103,
+        "co_frozen_5": 67.05784504038408,
+        "co_sync_0": 73.71089895765562,
+        "rand_frozen_40": 64.89003125107368,
+        "rand_frozen_5": 72.35957708127606,
+        "ref_sync_0": 75.38628568795565,
+        "rand_sync_0": 72.49999551955813,
+        "co_frozen_40": 75.19234142016049
+      },
+      "sigma": 5.8480160899588345,
+      "quarter_accuracy": [
+        0.7272727272727273,
+        0.7272727272727273,
+        0.75,
+        0.8068181818181818
+      ],
+      "valid_volumes": [
+        55
+      ],
+      "practice": {
+        "correct": 8,
+        "trials": 8,
+        "needed": 6,
+        "passed": true
+      },
+      "easy": null,
+      "attention": null,
+      "at_ceiling": [],
+      "calibration": false,
+      "device": "External Headphones",
+      "missing_reversal_conditions": [],
+      "flags": [
+        "CMR at sync is -1.2 dB (< 3 dB): little across-band release"
+      ]
+    },
+    {
+      "code": "S103",
+      "folder": "data/S103/tcmr_session_02",
+      "preset": "tcmr_exp1c",
+      "main_trials": 352,
+      "accuracy": 0.7727272727272727,
+      "cmr_sync_0": 3.1205679808999847,
+      "cmr_frozen_5": 2.111411668070872,
+      "cmr_frozen_10": -1.6161192487572862,
+      "cmr_frozen_20": -0.6918005904249327,
+      "cmr_frozen_40": -0.04191556257947582,
+      "drop_0_40": 3.1624835434794605,
+      "co_change_40_0": 1.2233341938173439,
+      "rand_change_40_0": -1.9391493496621166,
+      "ref_minus_co_sync": 1.0397885457472853,
+      "reversal_drop_0_40": 5.3999999999999915,
+      "reversal_cmr_5": 0.3333333333333357,
+      "minimum_quarter_accuracy": 0.7159090909090909,
+      "rt_over_5s": 0,
+      "underflows_valid": 0,
+      "common11_drop_0_40": 3.1624835434794605,
+      "converged": true,
+      "summary_max_error": 0.0,
+      "track_replay_mismatches": 0,
+      "thresholds": {
+        "co_frozen_20": 63.45259742250424,
+        "rand_frozen_10": 61.59023606771683,
+        "co_frozen_40": 63.458937624852396,
+        "co_frozen_5": 62.52167489408548,
+        "ref_sync_0": 63.27539197678234,
+        "rand_frozen_20": 62.76079683207931,
+        "co_sync_0": 62.23560343103505,
+        "co_frozen_10": 63.20635531647412,
+        "rand_frozen_5": 64.63308656215635,
+        "rand_frozen_40": 63.41702206227292,
+        "rand_sync_0": 65.35617141193504
+      },
+      "sigma": 3.0428362764543184,
+      "quarter_accuracy": [
+        0.8295454545454546,
+        0.7954545454545454,
+        0.7159090909090909,
+        0.75
+      ],
+      "valid_volumes": [
+        55
+      ],
+      "practice": {
+        "correct": 8,
+        "trials": 8,
+        "needed": 6,
+        "passed": true,
+        "rounds": [
+          8
+        ]
+      },
+      "easy": null,
+      "attention": {},
+      "at_ceiling": [],
+      "calibration": false,
+      "device": "External Headphones",
+      "missing_reversal_conditions": [],
+      "flags": []
+    },
+    {
+      "code": "S105",
+      "folder": "data/S105/tcmr_session_02",
+      "preset": "tcmr_exp1c",
+      "main_trials": 352,
+      "accuracy": 0.7585227272727273,
+      "cmr_sync_0": 5.502861832936958,
+      "cmr_frozen_5": 4.212469489029466,
+      "cmr_frozen_10": 0.5886846174485498,
+      "cmr_frozen_20": 1.9979053561800413,
+      "cmr_frozen_40": -4.29978899902288,
+      "drop_0_40": 9.802650831959838,
+      "co_change_40_0": 6.86942062976722,
+      "rand_change_40_0": -2.933230202192618,
+      "ref_minus_co_sync": 2.5784739534594365,
+      "reversal_drop_0_40": 12.299999999999997,
+      "reversal_cmr_5": 4.5,
+      "minimum_quarter_accuracy": 0.6931818181818182,
+      "rt_over_5s": 5,
+      "underflows_valid": 0,
+      "common11_drop_0_40": 9.802650831959838,
+      "converged": true,
+      "summary_max_error": 0.0,
+      "track_replay_mismatches": 0,
+      "thresholds": {
+        "rand_frozen_20": 69.94817301655446,
+        "co_sync_0": 63.679646225795324,
+        "ref_sync_0": 66.25812017925476,
+        "co_frozen_10": 67.16928759844203,
+        "co_frozen_5": 61.86085387050806,
+        "rand_frozen_5": 66.07332335953753,
+        "rand_frozen_10": 67.75797221589058,
+        "rand_frozen_40": 66.24927785653966,
+        "co_frozen_20": 67.95026766037442,
+        "rand_sync_0": 69.18250805873228,
+        "co_frozen_40": 70.54906685556254
+      },
+      "sigma": 2.0479117740350468,
+      "quarter_accuracy": [
+        0.7840909090909091,
+        0.8295454545454546,
+        0.7272727272727273,
+        0.6931818181818182
+      ],
+      "valid_volumes": [
+        55
+      ],
+      "practice": {
+        "correct": 6,
+        "trials": 8,
+        "needed": 6,
+        "passed": true,
+        "rounds": [
+          6
+        ]
+      },
+      "easy": null,
+      "attention": {},
+      "at_ceiling": [],
+      "calibration": false,
+      "device": "External Headphones",
+      "missing_reversal_conditions": [],
+      "flags": []
+    },
+    {
+      "code": "S106",
+      "folder": "data/S106/tcmr_session_01",
+      "preset": "tcmr_exp1c",
+      "main_trials": 352,
+      "accuracy": 0.7869318181818182,
+      "cmr_sync_0": 0.4999901867543741,
+      "cmr_frozen_5": 5.983358239743012,
+      "cmr_frozen_10": -0.2673177203545265,
+      "cmr_frozen_20": -0.386754453851907,
+      "cmr_frozen_40": 4.516693526894365,
+      "drop_0_40": -4.0167033401399905,
+      "co_change_40_0": -2.692064582619885,
+      "rand_change_40_0": 1.3246387575201055,
+      "ref_minus_co_sync": 0.3577622782259482,
+      "reversal_drop_0_40": 1.1666666666666714,
+      "reversal_cmr_5": 6.333333333333336,
+      "minimum_quarter_accuracy": 0.7613636363636364,
+      "rt_over_5s": 0,
+      "underflows_valid": 0,
+      "common11_drop_0_40": -4.0167033401399905,
+      "converged": true,
+      "summary_max_error": 0.0,
+      "track_replay_mismatches": 0,
+      "thresholds": {
+        "co_frozen_20": 64.7733808931548,
+        "rand_frozen_20": 64.38662643930289,
+        "co_frozen_10": 63.434724556207584,
+        "co_sync_0": 63.16667798483978,
+        "co_frozen_5": 61.186059938895596,
+        "rand_frozen_5": 67.16941817863861,
+        "rand_sync_0": 63.666668171594154,
+        "ref_sync_0": 63.52444026306573,
+        "rand_frozen_40": 64.99130692911426,
+        "rand_frozen_10": 63.16740683585306,
+        "co_frozen_40": 60.474613402219894
+      },
+      "sigma": 3.832194687678629,
+      "quarter_accuracy": [
+        0.8068181818181818,
+        0.7954545454545454,
+        0.7840909090909091,
+        0.7613636363636364
+      ],
+      "valid_volumes": [
+        55
+      ],
+      "practice": {
+        "correct": 8,
+        "trials": 8,
+        "needed": 6,
+        "passed": true,
+        "rounds": [
+          8
+        ]
+      },
+      "easy": null,
+      "attention": null,
+      "at_ceiling": [],
+      "calibration": false,
+      "device": "External Headphones",
+      "missing_reversal_conditions": [
+        "co_frozen_10"
+      ],
+      "flags": [
+        "CMR at sync is 0.5 dB (< 3 dB): little across-band release"
+      ]
+    },
+    {
+      "code": "S107",
+      "folder": "data/S107/tcmr_session_01",
+      "preset": "tcmr_exp1c",
+      "main_trials": 352,
+      "accuracy": 0.7585227272727273,
+      "cmr_sync_0": 3.0186165169364187,
+      "cmr_frozen_5": 4.716176039116135,
+      "cmr_frozen_10": 3.0210311748322027,
+      "cmr_frozen_20": 6.9345395707663116,
+      "cmr_frozen_40": 1.3262325085911755,
+      "drop_0_40": 1.6923840083452433,
+      "co_change_40_0": 3.9716583190347166,
+      "rand_change_40_0": 2.2792743106894733,
+      "ref_minus_co_sync": 3.666447941309798,
+      "reversal_drop_0_40": 0.9333333333333371,
+      "reversal_cmr_5": 5.93333333333333,
+      "minimum_quarter_accuracy": 0.6704545454545454,
+      "rt_over_5s": 3,
+      "underflows_valid": 0,
+      "common11_drop_0_40": 1.6923840083452433,
+      "converged": true,
+      "summary_max_error": 0.0,
+      "track_replay_mismatches": 0,
+      "thresholds": {
+        "rand_frozen_10": 69.8194683627681,
+        "ref_sync_0": 69.55642133651662,
+        "co_frozen_10": 66.7984371879359,
+        "co_frozen_40": 69.86163171424154,
+        "rand_frozen_5": 69.59765317080861,
+        "co_frozen_20": 62.951452256241176,
+        "rand_frozen_40": 71.18786422283272,
+        "rand_frozen_20": 69.88599182700749,
+        "co_sync_0": 65.88997339520682,
+        "co_frozen_5": 64.88147713169248,
+        "rand_sync_0": 68.90858991214324
+      },
+      "sigma": 3.2872430704711744,
+      "quarter_accuracy": [
+        0.7840909090909091,
+        0.7954545454545454,
+        0.7840909090909091,
+        0.6704545454545454
+      ],
+      "valid_volumes": [
+        55
+      ],
+      "practice": {
+        "correct": 8,
+        "trials": 8,
+        "needed": 6,
+        "passed": true,
+        "rounds": [
+          8
+        ]
+      },
+      "easy": null,
+      "attention": {},
+      "at_ceiling": [],
+      "calibration": false,
+      "device": "External Headphones",
+      "missing_reversal_conditions": [
+        "rand_frozen_20"
+      ],
+      "flags": []
+    },
+    {
+      "code": "S108",
+      "folder": "data/S108/tcmr_session_02",
+      "preset": "tcmr_exp1c",
+      "main_trials": 352,
+      "accuracy": 0.6846590909090909,
+      "cmr_sync_0": 8.273053381885248,
+      "cmr_frozen_5": 4.077925144633653,
+      "cmr_frozen_10": -2.017957564323524,
+      "cmr_frozen_20": -3.2441054533121587,
+      "cmr_frozen_40": -9.024582790321872,
+      "drop_0_40": 17.29763617220712,
+      "co_change_40_0": 12.541093667334735,
+      "rand_change_40_0": -4.756542504872385,
+      "ref_minus_co_sync": 3.0404494248185614,
+      "reversal_drop_0_40": 23.233333333333327,
+      "reversal_cmr_5": 1.1666666666666714,
+      "minimum_quarter_accuracy": 0.5909090909090909,
+      "rt_over_5s": 54,
+      "underflows_valid": 0,
+      "common11_drop_0_40": 17.29763617220712,
+      "converged": true,
+      "summary_max_error": 0.0,
+      "track_replay_mismatches": 0,
+      "thresholds": {
+        "co_frozen_40": 79.40760708442767,
+        "rand_frozen_20": 69.25610215724308,
+        "co_frozen_20": 72.50020761055524,
+        "ref_sync_0": 69.9069628419115,
+        "rand_sync_0": 75.13956679897818,
+        "co_frozen_5": 69.157094337171,
+        "co_frozen_10": 75.43227437542116,
+        "rand_frozen_5": 73.23501948180466,
+        "rand_frozen_10": 73.41431681109763,
+        "rand_frozen_40": 70.3830242941058,
+        "co_sync_0": 66.86651341709293
+      },
+      "sigma": 5.800489720225221,
+      "quarter_accuracy": [
+        0.75,
+        0.7272727272727273,
+        0.6704545454545454,
+        0.5909090909090909
+      ],
+      "valid_volumes": [
+        55
+      ],
+      "practice": {
+        "correct": 8,
+        "trials": 8,
+        "needed": 6,
+        "passed": true,
+        "rounds": [
+          8
+        ]
+      },
+      "easy": null,
+      "attention": {},
+      "at_ceiling": [],
+      "calibration": false,
+      "device": "External Headphones",
+      "missing_reversal_conditions": [],
+      "flags": []
+    },
+    {
+      "code": "S109",
+      "folder": "data/S109/tcmr_session_01",
+      "preset": "tcmr_exp1c",
+      "main_trials": 352,
+      "accuracy": 0.7727272727272727,
+      "cmr_sync_0": 1.7596410807202716,
+      "cmr_frozen_5": 3.651798740356625,
+      "cmr_frozen_10": 6.740241304016479,
+      "cmr_frozen_20": 0.44200447587068936,
+      "cmr_frozen_40": 0.5348634763367102,
+      "drop_0_40": 1.2247776043835614,
+      "co_change_40_0": 0.20527083378092925,
+      "rand_change_40_0": -1.0195067706026322,
+      "ref_minus_co_sync": -0.4711959382841542,
+      "reversal_drop_0_40": -0.7999999999999972,
+      "reversal_cmr_5": -0.7999999999999972,
+      "minimum_quarter_accuracy": 0.7272727272727273,
+      "rt_over_5s": 3,
+      "underflows_valid": 0,
+      "common11_drop_0_40": 1.2247776043835614,
+      "converged": true,
+      "summary_max_error": 0.0,
+      "track_replay_mismatches": 0,
+      "thresholds": {
+        "co_frozen_20": 67.29111604229267,
+        "rand_sync_0": 66.67569171312773,
+        "co_frozen_40": 65.12132146618839,
+        "co_frozen_5": 66.64408300776465,
+        "co_frozen_10": 57.50713948002503,
+        "rand_frozen_40": 65.6561849425251,
+        "ref_sync_0": 64.44485469412331,
+        "rand_frozen_20": 67.73312051816336,
+        "rand_frozen_5": 70.29588174812127,
+        "rand_frozen_10": 64.24738078404151,
+        "co_sync_0": 64.91605063240746
+      },
+      "sigma": 6.653648898601948,
+      "quarter_accuracy": [
+        0.7954545454545454,
+        0.7727272727272727,
+        0.7954545454545454,
+        0.7272727272727273
+      ],
+      "valid_volumes": [
+        55
+      ],
+      "practice": {
+        "correct": 8,
+        "trials": 8,
+        "needed": 6,
+        "passed": true,
+        "rounds": [
+          8
+        ]
+      },
+      "easy": null,
+      "attention": {},
+      "at_ceiling": [],
+      "calibration": false,
+      "device": "External Headphones",
+      "missing_reversal_conditions": [
+        "ref_sync_0"
+      ],
+      "flags": [
+        "CMR at sync is 1.8 dB (< 3 dB): little across-band release"
+      ]
+    },
+    {
+      "code": "S110",
+      "folder": "data/S110/tcmr_session_02",
+      "preset": "tcmr_exp1c",
+      "main_trials": 352,
+      "accuracy": 0.71875,
+      "cmr_sync_0": 0.19950366049357626,
+      "cmr_frozen_5": 4.122500830848011,
+      "cmr_frozen_10": 3.9628162811129073,
+      "cmr_frozen_20": 6.255231707864539,
+      "cmr_frozen_40": -6.970970736919739,
+      "drop_0_40": 7.170474397413315,
+      "co_change_40_0": 7.391408232018236,
+      "rand_change_40_0": 0.22093383460492078,
+      "ref_minus_co_sync": -7.739799831085307,
+      "reversal_drop_0_40": 7.5,
+      "reversal_cmr_5": 7.0,
+      "minimum_quarter_accuracy": 0.5,
+      "rt_over_5s": 26,
+      "underflows_valid": 0,
+      "common11_drop_0_40": 7.170474397413315,
+      "converged": true,
+      "summary_max_error": 0.0,
+      "track_replay_mismatches": 0,
+      "thresholds": {
+        "co_frozen_20": 71.55203116976145,
+        "co_frozen_10": 77.76808929669349,
+        "rand_frozen_10": 81.7309055778064,
+        "co_frozen_5": 71.9784257196295,
+        "rand_frozen_5": 76.10092655047751,
+        "rand_frozen_40": 77.26371701745528,
+        "ref_sync_0": 69.10347969127147,
+        "co_sync_0": 76.84327952235678,
+        "rand_sync_0": 77.04278318285036,
+        "co_frozen_40": 84.23468775437502,
+        "rand_frozen_20": 77.80726287762599
+      },
+      "sigma": 10.756821836529996,
+      "quarter_accuracy": [
+        0.7386363636363636,
+        0.5,
+        0.7386363636363636,
+        0.8977272727272727
+      ],
+      "valid_volumes": [
+        55
+      ],
+      "practice": {
+        "correct": 8,
+        "trials": 8,
+        "needed": 6,
+        "passed": true,
+        "rounds": [
+          8
+        ]
+      },
+      "easy": null,
+      "attention": null,
+      "at_ceiling": [
+        "co_frozen_40",
+        "rand_frozen_10",
+        "rand_frozen_20"
+      ],
+      "calibration": false,
+      "device": "External Headphones",
+      "missing_reversal_conditions": [],
+      "flags": [
+        "rand_frozen_10 is at ceiling: the rule asked for more than 85 dB on 4 trials (8 trials were played at 85 dB)",
+        "rand_frozen_20 is at ceiling: the rule asked for more than 85 dB on 3 trials (6 trials were played at 85 dB)",
+        "co_frozen_40 is at ceiling: the rule asked for more than 85 dB on 6 trials (13 trials were played at 85 dB)",
+        "CMR at sync is 0.2 dB (< 3 dB): little across-band release"
+      ]
+    },
+    {
+      "code": "S111",
+      "folder": "data/S111/tcmr_session_01",
+      "preset": "tcmr_exp1d",
+      "main_trials": 352,
+      "accuracy": 0.71875,
+      "cmr_sync_0": 0.5535154138311214,
+      "cmr_frozen_5": 3.4972263160026102,
+      "cmr_frozen_10": -0.6497617824264665,
+      "cmr_frozen_20": -2.7288202074359447,
+      "cmr_frozen_40": -1.9269670514752022,
+      "drop_0_40": 2.4804824653063235,
+      "co_change_40_0": 8.665935457860527,
+      "rand_change_40_0": 6.185452992554204,
+      "ref_minus_co_sync": -2.065105000739024,
+      "reversal_drop_0_40": 0.03333333333333144,
+      "reversal_cmr_5": 1.8333333333333286,
+      "minimum_quarter_accuracy": 0.7045454545454546,
+      "rt_over_5s": 0,
+      "underflows_valid": 0,
+      "common11_drop_0_40": 2.4804824653063235,
+      "converged": true,
+      "summary_max_error": 0.0,
+      "track_replay_mismatches": 0,
+      "thresholds": {
+        "rand_frozen_10": 75.77795478787357,
+        "co_frozen_20": 77.45898656895402,
+        "co_frozen_40": 80.7073587978444,
+        "rand_frozen_20": 74.73016636151807,
+        "co_frozen_5": 67.38871419092355,
+        "rand_frozen_40": 78.7803917463692,
+        "ref_sync_0": 69.97631833924486,
+        "rand_sync_0": 72.594938753815,
+        "co_frozen_10": 76.42771657030003,
+        "rand_frozen_5": 70.88594050692616,
+        "co_sync_0": 72.04142333998388
+      },
+      "sigma": 4.053901054676504,
+      "quarter_accuracy": [
+        0.7159090909090909,
+        0.7045454545454546,
+        0.7159090909090909,
+        0.7386363636363636
+      ],
+      "valid_volumes": [
+        55
+      ],
+      "practice": {
+        "correct": 8,
+        "trials": 8,
+        "needed": 6,
+        "passed": true,
+        "rounds": [
+          8
+        ]
+      },
+      "easy": [
+        4,
+        4
+      ],
+      "attention": {},
+      "at_ceiling": [],
+      "calibration": false,
+      "device": "External Headphones",
+      "missing_reversal_conditions": [],
+      "flags": [
+        "CMR at sync is 0.6 dB (< 3 dB): little across-band release"
+      ]
+    },
+    {
+      "code": "S112",
+      "folder": "data/S112/tcmr_session_01",
+      "preset": "tcmr_exp1d",
+      "main_trials": 352,
+      "accuracy": 0.7954545454545454,
+      "cmr_sync_0": 7.437735004147122,
+      "cmr_frozen_5": 2.1008888200522478,
+      "cmr_frozen_10": -1.2609081066276104,
+      "cmr_frozen_20": -1.5506480144291501,
+      "cmr_frozen_40": 0.5601619296795803,
+      "drop_0_40": 6.877573074467541,
+      "co_change_40_0": 5.15245868583893,
+      "rand_change_40_0": -1.7251143886286116,
+      "ref_minus_co_sync": 7.777388044952538,
+      "reversal_drop_0_40": 9.999999999999986,
+      "reversal_cmr_5": null,
+      "minimum_quarter_accuracy": 0.75,
+      "rt_over_5s": 0,
+      "underflows_valid": 0,
+      "common11_drop_0_40": 6.877573074467541,
+      "converged": true,
+      "summary_max_error": 0.0,
+      "track_replay_mismatches": 0,
+      "thresholds": {
+        "rand_frozen_40": 66.69013896281875,
+        "rand_frozen_10": 62.16754675309482,
+        "ref_sync_0": 68.75490639225278,
+        "rand_frozen_5": 63.11225375113016,
+        "rand_sync_0": 68.41525335144736,
+        "co_sync_0": 60.97751834730024,
+        "rand_frozen_20": 63.27905859585119,
+        "co_frozen_10": 63.42845485972243,
+        "co_frozen_5": 61.011364931077914,
+        "co_frozen_40": 66.12997703313917,
+        "co_frozen_20": 64.82970661028034
+      },
+      "sigma": 4.7329990542525655,
+      "quarter_accuracy": [
+        0.8295454545454546,
+        0.75,
+        0.8181818181818182,
+        0.7840909090909091
+      ],
+      "valid_volumes": [
+        55
+      ],
+      "practice": {
+        "correct": 8,
+        "trials": 8,
+        "needed": 6,
+        "passed": true,
+        "rounds": [
+          8
+        ]
+      },
+      "easy": [
+        4,
+        4
+      ],
+      "attention": {},
+      "at_ceiling": [],
+      "calibration": false,
+      "device": "External Headphones",
+      "missing_reversal_conditions": [
+        "rand_frozen_5"
+      ],
+      "flags": []
+    },
+    {
+      "code": "S113",
+      "folder": "data/S113/tcmr_session_01",
+      "preset": "tcmr_exp1d",
+      "main_trials": 352,
+      "accuracy": 0.7784090909090909,
+      "cmr_sync_0": -2.0035379539291824,
+      "cmr_frozen_5": 2.5712414635085423,
+      "cmr_frozen_10": -1.7457592613081374,
+      "cmr_frozen_20": -4.546766316651954,
+      "cmr_frozen_40": -0.2756426719226255,
+      "drop_0_40": -1.727895282006557,
+      "co_change_40_0": 3.894392185224902,
+      "rand_change_40_0": 5.622287467231459,
+      "ref_minus_co_sync": 4.929195092515926,
+      "reversal_drop_0_40": 1.3333333333333286,
+      "reversal_cmr_5": 1.5,
+      "minimum_quarter_accuracy": 0.7613636363636364,
+      "rt_over_5s": 0,
+      "underflows_valid": 0,
+      "common11_drop_0_40": -1.727895282006557,
+      "converged": true,
+      "summary_max_error": 0.0,
+      "track_replay_mismatches": 0,
+      "thresholds": {
+        "co_frozen_5": 65.2952659932869,
+        "co_frozen_10": 67.24058646887113,
+        "rand_frozen_5": 67.86650745679545,
+        "co_frozen_20": 71.85401157892348,
+        "co_sync_0": 66.06885275702145,
+        "ref_sync_0": 70.99804784953737,
+        "rand_frozen_20": 67.30724526227152,
+        "rand_frozen_10": 65.49482720756299,
+        "rand_sync_0": 64.06531480309226,
+        "rand_frozen_40": 69.68760227032372,
+        "co_frozen_40": 69.96324494224635
+      },
+      "sigma": 4.195493782056326,
+      "quarter_accuracy": [
+        0.7840909090909091,
+        0.7840909090909091,
+        0.7840909090909091,
+        0.7613636363636364
+      ],
+      "valid_volumes": [
+        55
+      ],
+      "practice": {
+        "correct": 8,
+        "trials": 8,
+        "needed": 6,
+        "passed": true,
+        "rounds": [
+          8
+        ]
+      },
+      "easy": [
+        4,
+        4
+      ],
+      "attention": {
+        "no_answer": 10
+      },
+      "at_ceiling": [],
+      "calibration": false,
+      "device": "External Headphones",
+      "missing_reversal_conditions": [],
+      "flags": [
+        "CMR at sync is -2.0 dB (< 3 dB): little across-band release",
+        "attention alerts: no_answer 10"
+      ]
+    },
+    {
+      "code": "S114",
+      "folder": "data/S114/tcmr_session_01",
+      "preset": "tcmr_exp1e",
+      "main_trials": 416,
+      "accuracy": 0.7740384615384616,
+      "cmr_sync_0": 3.202706818573475,
+      "cmr_frozen_5": 2.4248772342145912,
+      "cmr_frozen_10": 0.7059283191770191,
+      "cmr_frozen_20": 5.5086797656732,
+      "cmr_frozen_40": 5.07604148567286,
+      "drop_0_40": -1.8733346670993853,
+      "co_change_40_0": 0.7233843557258695,
+      "rand_change_40_0": 2.596719022825255,
+      "ref_minus_co_sync": 1.1224826270408386,
+      "reversal_drop_0_40": 1.3999999999999986,
+      "reversal_cmr_5": 4.0,
+      "minimum_quarter_accuracy": 0.7307692307692307,
+      "rt_over_5s": 0,
+      "underflows_valid": 0,
+      "common11_drop_0_40": -1.6866780430193415,
+      "converged": true,
+      "summary_max_error": 0.0,
+      "track_replay_mismatches": 0,
+      "thresholds": {
+        "rand_none_0": 64.37902384033765,
+        "rand_sync_0": 66.53012248704295,
+        "co_frozen_5": 62.03570190292517,
+        "rand_frozen_10": 63.16089832138312,
+        "rand_frozen_20": 65.37550609612532,
+        "ref_sync_0": 64.44989829551031,
+        "co_frozen_10": 62.4549700022061,
+        "rand_frozen_5": 64.46057913713976,
+        "co_sync_0": 63.32741566846947,
+        "co_none_0": 58.322308769516695,
+        "rand_frozen_40": 69.1268415098682,
+        "co_frozen_20": 59.86682633045212,
+        "co_frozen_40": 64.05080002419534
+      },
+      "sigma": 4.027231941503312,
+      "quarter_accuracy": [
+        0.8269230769230769,
+        0.7980769230769231,
+        0.7403846153846154,
+        0.7307692307692307
+      ],
+      "valid_volumes": [
+        55
+      ],
+      "practice": {
+        "correct": 7,
+        "trials": 8,
+        "needed": 6,
+        "passed": true,
+        "rounds": [
+          7
+        ]
+      },
+      "easy": [
+        4,
+        4
+      ],
+      "attention": {},
+      "at_ceiling": [],
+      "calibration": false,
+      "device": "External Headphones",
+      "missing_reversal_conditions": [],
+      "flags": []
+    },
+    {
+      "code": "S115",
+      "folder": "data/S115/tcmr_session_01",
+      "preset": "tcmr_exp1e",
+      "main_trials": 416,
+      "accuracy": 0.75,
+      "cmr_sync_0": 1.5918311501797078,
+      "cmr_frozen_5": 4.9652442148563765,
+      "cmr_frozen_10": 1.4265926727857519,
+      "cmr_frozen_20": -4.941745806384816,
+      "cmr_frozen_40": 5.329983405319339,
+      "drop_0_40": -3.7381522551396316,
+      "co_change_40_0": 5.1442587975799725,
+      "rand_change_40_0": 8.882411052719604,
+      "ref_minus_co_sync": 4.976725100663209,
+      "reversal_drop_0_40": -6.5,
+      "reversal_cmr_5": 6.000000000000007,
+      "minimum_quarter_accuracy": 0.6923076923076923,
+      "rt_over_5s": 0,
+      "underflows_valid": 0,
+      "common11_drop_0_40": -3.7066766016227746,
+      "converged": true,
+      "summary_max_error": 0.0,
+      "track_replay_mismatches": 0,
+      "thresholds": {
+        "co_sync_0": 63.05913962114288,
+        "rand_frozen_5": 68.91162626584712,
+        "co_frozen_10": 62.786553458721265,
+        "ref_sync_0": 68.03586472180609,
+        "co_frozen_40": 68.20339841872286,
+        "rand_frozen_40": 73.5333818240422,
+        "co_none_0": 66.33630142619876,
+        "rand_none_0": 65.61084292870203,
+        "co_frozen_5": 63.94638205099074,
+        "rand_frozen_10": 64.21314613150702,
+        "rand_frozen_20": 69.46585680760606,
+        "rand_sync_0": 64.65097077132259,
+        "co_frozen_20": 74.40760261399087
+      },
+      "sigma": 3.4616363705930264,
+      "quarter_accuracy": [
+        0.7596153846153846,
+        0.7692307692307693,
+        0.7788461538461539,
+        0.6923076923076923
+      ],
+      "valid_volumes": [
+        55
+      ],
+      "practice": {
+        "correct": 8,
+        "trials": 8,
+        "needed": 6,
+        "passed": true,
+        "rounds": [
+          8
+        ]
+      },
+      "easy": [
+        4,
+        4
+      ],
+      "attention": {
+        "no_answer": 1
+      },
+      "at_ceiling": [],
+      "calibration": false,
+      "device": "External Headphones",
+      "missing_reversal_conditions": [],
+      "flags": [
+        "CMR at sync is 1.6 dB (< 3 dB): little across-band release",
+        "attention alerts: no_answer 1"
+      ]
+    }
+  ],
+  "groups": {
+    "all_complete": {
+      "codes": [
+        "S102",
+        "S103",
+        "S105",
+        "S106",
+        "S107",
+        "S108",
+        "S109",
+        "S110",
+        "S111",
+        "S112",
+        "S113",
+        "S114",
+        "S115"
+      ],
+      "metrics": {
+        "cmr_sync_0": {
+          "n": 13,
+          "mean": 2.457352433487045,
+          "low": 0.575633585604246,
+          "high": 4.339071281369844
+        },
+        "cmr_frozen_5": {
+          "n": 13,
+          "mean": 3.8259115570249325,
+          "low": 3.0692393260797735,
+          "high": 4.5825837879700915
+        },
+        "cmr_frozen_10": {
+          "n": 13,
+          "mean": 0.7601290156542362,
+          "low": -0.7848020905273707,
+          "high": 2.305060121835843
+        },
+        "cmr_frozen_20": {
+          "n": 13,
+          "mean": 0.5833648797720076,
+          "low": -1.9081847143176147,
+          "high": 3.07491447386163
+        },
+        "cmr_frozen_40": {
+          "n": 13,
+          "mean": -1.1921693576026595,
+          "low": -4.297636497638198,
+          "high": 1.9132977824328787
+        },
+        "drop_0_40": {
+          "n": 13,
+          "mean": 3.6495217910897044,
+          "low": -0.09451891232568377,
+          "high": 7.393562494505092
+        },
+        "co_change_40_0": {
+          "n": 13,
+          "mean": 4.197845633682182,
+          "low": 1.7273131488187525,
+          "high": 6.668378118545612
+        },
+        "rand_change_40_0": {
+          "n": 13,
+          "mean": 0.5483238425924777,
+          "low": -2.2401502618855105,
+          "high": 3.3367979470704663
+        },
+        "ref_minus_co_sync": {
+          "n": 13,
+          "mean": 1.606769151455776,
+          "low": -0.7008720450671728,
+          "high": 3.914410347978725
+        },
+        "common11_drop_0_40": {
+          "n": 13,
+          "mean": 3.6663011970586967,
+          "low": -0.06758770431082795,
+          "high": 7.400190098428221
+        }
+      },
+      "primary_two_sided_t_p": 0.05515978130771116,
+      "positive_primary": 9,
+      "positive_cmr5": 13,
+      "reversal_drop_available": {
+        "n": 13,
+        "mean": 4.974358974358972,
+        "low": 0.4294658536933822,
+        "high": 9.519252095024562
+      }
+    },
+    "without_documented_exclusion_S110": {
+      "codes": [
+        "S102",
+        "S103",
+        "S105",
+        "S106",
+        "S107",
+        "S108",
+        "S109",
+        "S111",
+        "S112",
+        "S113",
+        "S114",
+        "S115"
+      ],
+      "metrics": {
+        "cmr_sync_0": {
+          "n": 12,
+          "mean": 2.6455064979031673,
+          "low": 0.628681914793261,
+          "high": 4.662331081013074
+        },
+        "cmr_frozen_5": {
+          "n": 12,
+          "mean": 3.8011957842063424,
+          "low": 2.97234244413777,
+          "high": 4.630049124274915
+        },
+        "cmr_frozen_10": {
+          "n": 12,
+          "mean": 0.49323841019934694,
+          "low": -1.0786001482675371,
+          "high": 2.065076968666231
+        },
+        "cmr_frozen_20": {
+          "n": 12,
+          "mean": 0.11070931076429662,
+          "low": -2.380792184960574,
+          "high": 2.602210806489167
+        },
+        "cmr_frozen_40": {
+          "n": 12,
+          "mean": -0.7106025759929029,
+          "low": -3.9204032853713993,
+          "high": 2.4991981333855935
+        },
+        "drop_0_40": {
+          "n": 12,
+          "mean": 3.35610907389607,
+          "low": -0.6951310142639939,
+          "high": 7.407349162056134
+        },
+        "co_change_40_0": {
+          "n": 12,
+          "mean": 3.931715417154178,
+          "low": 1.2944182747757051,
+          "high": 6.56901255953265
+        },
+        "rand_change_40_0": {
+          "n": 12,
+          "mean": 0.5756063432581074,
+          "low": -2.4859371765715457,
+          "high": 3.6371498630877603
+        },
+        "ref_minus_co_sync": {
+          "n": 12,
+          "mean": 2.385649900000866,
+          "low": 0.6683872665540156,
+          "high": 4.102912533447717
+        },
+        "common11_drop_0_40": {
+          "n": 12,
+          "mean": 3.374286763695812,
+          "low": -0.6662182092592834,
+          "high": 7.4147917366509075
+        }
+      },
+      "primary_two_sided_t_p": 0.09551742471818536,
+      "positive_primary": 8,
+      "positive_cmr5": 12,
+      "reversal_drop_available": {
+        "n": 12,
+        "mean": 4.763888888888886,
+        "low": -0.20173909769834442,
+        "high": 9.729516875476115
+      }
+    },
+    "existing_pooled10_membership": {
+      "codes": [
+        "S103",
+        "S105",
+        "S107",
+        "S108",
+        "S109",
+        "S111",
+        "S112",
+        "S113",
+        "S114",
+        "S115"
+      ],
+      "metrics": {
+        "cmr_sync_0": {
+          "n": 10,
+          "mean": 3.245699122618112,
+          "low": 1.0119049565357598,
+          "high": 5.479493288700464
+        },
+        "cmr_frozen_5": {
+          "n": 10,
+          "mean": 3.432925912984112,
+          "low": 2.6657960146223,
+          "high": 4.200055811345924
+        },
+        "cmr_frozen_10": {
+          "n": 10,
+          "mean": 0.5191972124816978,
+          "low": -1.4251122827810474,
+          "high": 2.4635067077444432
+        },
+        "cmr_frozen_20": {
+          "n": 10,
+          "mean": -0.2820757220148714,
+          "low": -3.180742070977888,
+          "high": 2.6165906269481454
+        },
+        "cmr_frozen_40": {
+          "n": 10,
+          "mean": -0.27416142697223905,
+          "low": -3.285694547611143,
+          "high": 2.7373716936666646
+        },
+        "drop_0_40": {
+          "n": 10,
+          "mean": 3.5198605495903514,
+          "low": -1.0025313847436497,
+          "high": 8.042252483924353
+        },
+        "co_change_40_0": {
+          "n": 10,
+          "mean": 4.8391207125965146,
+          "low": 2.105651459125504,
+          "high": 7.572589966067525
+        },
+        "rand_change_40_0": {
+          "n": 10,
+          "mean": 1.3192601630061631,
+          "low": -1.9003315111005343,
+          "high": 4.53885183711286
+        },
+        "ref_minus_co_sync": {
+          "n": 10,
+          "mean": 2.6594649791484413,
+          "low": 0.594565865086838,
+          "high": 4.724364093210045
+        },
+        "common11_drop_0_40": {
+          "n": 10,
+          "mean": 3.5416737773500415,
+          "low": -0.965358315650076,
+          "high": 8.048705870350158
+        }
+      },
+      "primary_two_sided_t_p": 0.11214233213345547,
+      "positive_primary": 7,
+      "positive_cmr5": 10,
+      "reversal_drop_available": {
+        "n": 10,
+        "mean": 4.73333333333333,
+        "low": -1.316466770430746,
+        "high": 10.783133437097405
+      }
+    },
+    "without_S110_and_screen_flags_S108_S114_S115": {
+      "codes": [
+        "S102",
+        "S103",
+        "S105",
+        "S106",
+        "S107",
+        "S109",
+        "S111",
+        "S112",
+        "S113"
+      ],
+      "metrics": {
+        "cmr_sync_0": {
+          "n": 9,
+          "mean": 2.075387402688842,
+          "low": -0.27533348957408066,
+          "high": 4.4261082949517645
+        },
+        "cmr_frozen_5": {
+          "n": 9,
+          "mean": 3.794033646307943,
+          "low": 2.727784322151872,
+          "high": 4.860282970464014
+        },
+        "cmr_frozen_10": {
+          "n": 9,
+          "mean": 0.6449219438614351,
+          "low": -1.4582705355914214,
+          "high": 2.7481144233142913
+        },
+        "cmr_frozen_20": {
+          "n": 9,
+          "mean": 0.4450759136883704,
+          "low": -2.3025727150980715,
+          "high": 3.1927245424748123
+        },
+        "cmr_frozen_40": {
+          "n": 9,
+          "mean": -1.1009636680650179,
+          "low": -4.319596498552627,
+          "high": 2.117669162422592
+        },
+        "drop_0_40": {
+          "n": 9,
+          "mean": 3.17635107075386,
+          "low": -0.41754878075491586,
+          "high": 6.770250922262636
+        },
+        "co_change_40_0": {
+          "n": 9,
+          "mean": 3.1968720205788395,
+          "low": 0.4959003466614442,
+          "high": 5.897843694496235
+        },
+        "rand_change_40_0": {
+          "n": 9,
+          "mean": 0.020520949824979578,
+          "low": -3.3201689148274376,
+          "high": 3.3612108144773964
+        },
+        "ref_minus_co_sync": {
+          "n": 9,
+          "mean": 2.1653490719430875,
+          "low": -0.12748970609474464,
+          "high": 4.45818784998092
+        },
+        "common11_drop_0_40": {
+          "n": 9,
+          "mean": 3.17635107075386,
+          "low": -0.41754878075491586,
+          "high": 6.770250922262636
+        }
+      },
+      "primary_two_sided_t_p": 0.07589890397980494,
+      "positive_primary": 7,
+      "positive_cmr5": 9,
+      "reversal_drop_available": {
+        "n": 9,
+        "mean": 4.3370370370370335,
+        "low": 0.5819224225669588,
+        "high": 8.092151651507109
+      }
+    },
+    "without_S110_and_uncertain_observations_S107_S113": {
+      "codes": [
+        "S102",
+        "S103",
+        "S105",
+        "S106",
+        "S108",
+        "S109",
+        "S111",
+        "S112",
+        "S114",
+        "S115"
+      ],
+      "metrics": {
+        "cmr_sync_0": {
+          "n": 10,
+          "mean": 3.0730999411830773,
+          "low": 0.8457261221979824,
+          "high": 5.300473760168172
+        },
+        "cmr_frozen_5": {
+          "n": 10,
+          "mean": 3.832693190785143,
+          "low": 2.868223961412305,
+          "high": 4.797162420157981
+        },
+        "cmr_frozen_10": {
+          "n": 10,
+          "mean": 0.46435890088680976,
+          "low": -1.3186296784408484,
+          "high": 2.2473474802144677
+        },
+        "cmr_frozen_20": {
+          "n": 10,
+          "mean": -0.1059261524942798,
+          "low": -2.4954521282993,
+          "high": 2.2835998233107406
+        },
+        "cmr_frozen_40": {
+          "n": 10,
+          "mean": -0.9577820748583384,
+          "low": -4.9177107833168945,
+          "high": 3.0021466336002174
+        },
+        "drop_0_40": {
+          "n": 10,
+          "mean": 4.030882016041415,
+          "low": -0.821174207876477,
+          "high": 8.882938239959309
+        },
+        "co_change_40_0": {
+          "n": 10,
+          "mean": 3.9314534501590517,
+          "low": 0.6487850847402266,
+          "high": 7.214121815577877
+        },
+        "rand_change_40_0": {
+          "n": 10,
+          "mean": -0.09942856588236423,
+          "low": -3.6560597020699213,
+          "high": 3.457202570305193
+        },
+        "ref_minus_co_sync": {
+          "n": 10,
+          "mean": 2.003215576618467,
+          "low": -0.0029381858049850607,
+          "high": 4.009369339041919
+        },
+        "common11_drop_0_40": {
+          "n": 10,
+          "mean": 4.0526952438011055,
+          "low": -0.7837376143322956,
+          "high": 8.889128101934507
+        }
+      },
+      "primary_two_sided_t_p": 0.09290945173470484,
+      "positive_primary": 7,
+      "positive_cmr5": 10,
+      "reversal_drop_available": {
+        "n": 10,
+        "mean": 5.489999999999997,
+        "low": -0.543173629642455,
+        "high": 11.523173629642448
+      }
+    }
+  }
+}

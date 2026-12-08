@@ -13,12 +13,33 @@ from scipy import stats  # noqa: E402
 
 from tsync.logbook import read_jsonl  # noqa: E402
 
-from .config import NO_PRECURSORS, Config, Condition  # noqa: E402
+from .config import NO_PRECURSORS, Config, Condition, is_sequence  # noqa: E402
 from .procedure import GUESS, Track  # noqa: E402
+
+SEQ_COL = {"SSSSS": "#1b4f9c", "AAAAA": "#b5532a", "SSSSA": "#e3963e", "AAAAS": "#4f8fd1",
+           "S": "#7fa6d9", "A": "#e8b48a"}
+
+
+def _seq_style(cfg):
+    """Precursor sequences (Exp 2): blue for in sync, orange for sheared, lighter for one
+    precursor; greys for the random references. In the order of the preset, co first."""
+    col, lab, order = {}, {}, []
+    conds = cfg.condition_list()
+    for c in sorted(conds, key=lambda c: (c.envelope != "co", conds.index(c))):
+        lab[c.name] = f"{c.envelope} {c.arrangement}" + (f" {c.dt_ms:g}" if c.dt_ms else "")
+        if c.envelope == "rand":
+            col[c.name] = "#9aa4b2" if cfg.precursors(c.arrangement) == cfg.n_precursors else "#c9ced6"
+        else:
+            col[c.name] = SEQ_COL.get(c.arrangement, "#d0682e" if "A" in c.arrangement else "#1b4f9c")
+        order.append(c.name)
+    return col, lab, order
+
 
 def _style(cfg):
     """Colour and label for every condition: blues for comodulated ascending (darker = larger
     step), orange for zigzag, greys for random envelopes, near-black and grey for no precursors (P0)."""
+    if any(is_sequence(c.arrangement) for c in cfg.condition_list()):
+        return _seq_style(cfg)
     col, lab, order = {}, {}, []
     conds = cfg.condition_list()
     asc = sorted({c.dt_ms for c in conds if c.envelope == "co" and c.arrangement in ("ascending", "frozen")})
@@ -123,10 +144,27 @@ def session_figure(folder: Path, summ: dict, out: Path = None) -> Path:
     ax.set_title("Psychometric data and fit", fontsize=9)
     ax.legend(fontsize=6.5, frameon=False, loc="lower right")
 
-    # D: masking release against the step (ascending), zigzag and sync as markers
+    # D: masking release against the step (ascending), zigzag and sync as markers; for precursor
+    # sequences (Exp 2), the release in every comodulated condition, block by block
     ax = fig.add_subplot(gs[nrow, 2])
     cmr = summ["cmr_db"]
-    pts = sorted((float(k.split("_")[1]), v) for k, v in cmr.items()
+    seqs = [c for c in cfg.condition_list() if c.envelope == "co" and is_sequence(c.arrangement)]
+    if seqs:
+        xs_, x = [], 0
+        for k, c in enumerate(seqs):
+            if k and cfg.precursors(c.arrangement) != cfg.precursors(seqs[k - 1].arrangement):
+                ax.axvline(x - 0.5, color="0.7", ls=":", lw=1)
+            v = cmr.get(f"{c.arrangement}_{c.dt_ms:g}")
+            if v is not None:
+                ax.bar(x, v, color=COL[c.name], width=0.7)
+            xs_.append(c.arrangement)
+            x += 1
+        ax.set_xticks(range(len(xs_)))
+        ax.set_xticklabels(xs_, fontsize=8, rotation=35, ha="right")
+        ax.axhline(0, color="k", lw=0.8)
+        ax.set_ylabel("CMR (dB) = random - comodulated", fontsize=8)
+        ax.set_title("Masking release by precursor sequence (S sync, A sheared)", fontsize=9)
+    pts = [] if seqs else sorted((float(k.split("_")[1]), v) for k, v in cmr.items()
                  if v is not None and k.split("_")[0] in ("ascending", "sync", "frozen"))
     if pts:
         ax.plot([x for x, _ in pts], [y for _, y in pts], "o-", color="#2f6f9f", lw=2,
@@ -139,12 +177,13 @@ def session_figure(folder: Path, summ: dict, out: Path = None) -> Path:
     p0 = cmr.get(f"{NO_PRECURSORS}_0")
     if p0 is not None:                       # no precursors: the final burst alone
         ax.axhline(p0, color="#222222", ls="--", lw=1.4, label=f"no precursors (P0) {p0:+.1f}")
-    ax.axhline(0, color="k", lw=0.8)
-    ax.axhspan(4, 7, color="0.85", alpha=0.6, zorder=0)
-    ax.set_xlabel("step per row dT (ms); largest shift = 2 dT", fontsize=8)
-    ax.set_ylabel("CMR (dB) = random - comodulated", fontsize=8)
-    ax.set_title("Masking release vs shear (grey: typical at sync)", fontsize=9)
-    ax.legend(fontsize=7, frameon=False)
+    if not seqs:
+        ax.axhline(0, color="k", lw=0.8)
+        ax.axhspan(4, 7, color="0.85", alpha=0.6, zorder=0)
+        ax.set_xlabel("step per row dT (ms); largest shift = 2 dT", fontsize=8)
+        ax.set_ylabel("CMR (dB) = random - comodulated", fontsize=8)
+        ax.set_title("Masking release vs shear (grey: typical at sync)", fontsize=9)
+        ax.legend(fontsize=7, frameon=False)
 
     # E: volume over the session, and ratings
     ax = fig.add_subplot(gs[nrow, 3])

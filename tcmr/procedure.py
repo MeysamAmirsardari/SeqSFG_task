@@ -115,14 +115,55 @@ def make_tracks(cfg: Config) -> List[Track]:
 def make_order(cfg: Config, seed: int) -> List[int]:
     """Track id of every main trial: rounds, each a random permutation of all tracks."""
     rng = np.random.default_rng([seed, 41])
-    n = cfg.n_tracks
+    n = main_block_tracks(cfg)
     order: List[int] = []
     for _ in range(cfg.trials_per_track):
         perm = list(rng.permutation(n))
         if order and perm[0] == order[-1]:          # no track twice in a row across rounds
             perm[0], perm[-1] = perm[-1], perm[0]
         order += [int(p) for p in perm]
+    if n < cfg.n_tracks:                            # p0_last / short_last: a final block
+        rng, last = np.random.default_rng([seed, 42]), list(range(n, cfg.n_tracks))
+        block: List[int] = []
+        for _ in range(cfg.trials_per_track):
+            perm = [last[j] for j in rng.permutation(len(last))]
+            if block and len(perm) > 1 and perm[0] == block[-1]:
+                perm[0], perm[-1] = perm[-1], perm[0]
+            block += perm
+        order += block
     return order
+
+
+def main_block_tracks(cfg: Config) -> int:
+    """Tracks interleaved in the main block: all; with p0_last all but the P0 tracks; with
+    short_last all but the tracks with fewer precursors than n_precursors (P0 or a short precursor
+    sequence). Those must come last in the condition list (their ids follow the others)."""
+    if not (getattr(cfg, "p0_last", False) or getattr(cfg, "short_last", False)):
+        return cfg.n_tracks
+    full = [cfg.precursors(c.arrangement) == cfg.n_precursors
+            for c in cfg.condition_list() for _ in range(c.tracks)]
+    n = sum(full)
+    assert all(full[:n]), "P0 and short conditions must be listed last"
+    return n
+
+
+def rest_points(cfg: Config) -> Tuple[List[int], Optional[int]]:
+    """Where the main part pauses: the main trials (0-based) that a rest screen comes before, and
+    the first trial of the final block (p0_last or short_last; None without one), which opens with
+    a screen of its own. Rests come every break_every_rounds rounds of the main block. With
+    short_last the final block gets one more rest, halfway through it at a round boundary."""
+    n = main_block_tracks(cfg)
+    total = cfg.n_tracks * cfg.trials_per_track
+    block_end = n * cfg.trials_per_track
+    every = n * max(cfg.break_every_rounds, 1)
+    rests = list(range(every, block_end, every))
+    if block_end == total:
+        return rests, None
+    if getattr(cfg, "short_last", False):
+        half = (cfg.trials_per_track // 2) * (cfg.n_tracks - n)
+        if 0 < half < total - block_end:
+            rests.append(block_end + half)
+    return rests, block_end
 
 
 def easy_positions(cfg: Config, seed: int) -> List[int]:

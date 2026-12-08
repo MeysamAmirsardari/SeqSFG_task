@@ -1,0 +1,11 @@
+upstream/
+build/
+__pycache__/
+.pytest_cache/
+viswanathan2024/results/matlab/
+viswanathan2024/results/python/
+viswanathan2024/results/parity/
+viswanathan2024/results/logs/
+# model input sounds: 34-190 MB each, rebuilt by tcmr_model/make_stimuli.py
+tcmr_model/stimuli/
+tcmr_model/stimuli_v2/

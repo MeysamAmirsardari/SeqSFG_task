@@ -228,3 +228,7 @@ demo/*.wav
 # Third-party papers stay local: the repo is public
 documents/papers/
 documents/paper_reviews/**/*.pdf
+
+# macOS and IDE files
+.DS_Store
+.idea/

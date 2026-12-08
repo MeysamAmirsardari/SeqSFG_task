@@ -4,7 +4,7 @@ Modules
 -------
 config     every parameter, one validator
 pool       ERB-spaced tone pool and simple auditory-model helpers
-stimulus   schedule construction (recurring / redrawn / ungrouped) and rendering
+stimulus   s chedule construction (recurring / redrawn / ungrouped) and rendering
 measure    measurements on rendered audio
 verify     verification battery and ideal observers
 design     trial lists, seeding, balancing

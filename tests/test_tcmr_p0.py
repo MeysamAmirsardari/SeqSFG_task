@@ -179,3 +179,39 @@ def test_older_presets_show_no_p0_line_on_the_main_screen(tmp_path):
     w = Writer(tmp_path / "d", {"config": cfg.to_dict(), "code": "T1", "session_seed": SEED})
     body = next(s for s in _run(Experiment(cfg, w, SEED)) if s.name == "main").body
     assert T["main_p0"] not in body and "short breaks." in body
+
+
+# ------------------------------------------------------------------- exp1f: P0 as a final block
+EXP1F = validate(Config.load(CONFIGS / "tcmr_exp1f.json"))
+
+
+def test_exp1f_is_exp1c_then_a_p0_block():
+    assert EXP1C.hash() == "88f99b787a2fba3e" and EXP1F.hash() == "5d83097cb4b2dec7"
+    assert EXP1F.replace(name=EXP1C.name, conditions=EXP1C.conditions, p0_last=False) == EXP1C
+    from tcmr.procedure import make_order
+    oc, of = make_order(EXP1C, SEED), make_order(EXP1F, SEED)
+    assert of[:len(oc)] == oc                                 # the main block: exp1c's order
+    tail = of[len(oc):]
+    assert sorted(tail) == [11] * 32 + [12] * 32
+    assert all(a != b for a, b in zip(tail, tail[1:]))
+
+
+def test_exp1f_session_runs_the_p0_block_last(tmp_path):
+    cfg = EXP1F.replace(trials_per_track=8)
+    w = Writer(tmp_path / "f", {"config": cfg.to_dict(), "code": "T1", "session_seed": SEED})
+    screens = _run(Experiment(cfg, w, SEED))
+    assert T["main_p0"] not in next(s for s in screens if s.name == "main").body
+    assert [s.name for s in screens].count("p0_block") == 1
+    rows = [x["row"] for x in read_jsonl(tmp_path / "f" / "trials.jsonl")]
+    main = [r for r in rows if r["phase"] == "main" and r["status"] == "ok"]
+    n = 11 * 8
+    assert all(r["condition"] not in ("co_none_0", "rand_none_0") for r in main[:n])
+    assert {r["condition"] for r in main[n:]} == {"co_none_0", "rand_none_0"} and len(main) == n + 16
+    assert "none_0" in summarize(tmp_path / "f")["cmr_db"]
+
+
+def test_p0_last_needs_p0_and_no_easy_trials():
+    with pytest.raises(ConfigError):
+        validate(EXP1C.replace(p0_last=True))
+    with pytest.raises(ConfigError):
+        validate(EXP1F.replace(easy_trials=4))

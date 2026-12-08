@@ -12,7 +12,9 @@ session will draw it, and checked:
   silence    at least min_gap_ms between two bursts of one band, the final burst included
   orders     frozen: one order for every precursor of an interval, the tone band at 0, three
              different orders in a trial, the orders the session plan assigns, each of the 24
-             equally often per track; reordered: a valid order in every repetition, tone band at 0
+             equally often per track; reordered: a valid order in every repetition, tone band at 0;
+             precursor sequences (Exp 2): every S precursor in sync, every A precursor of an
+             interval at that interval's one order, as for frozen
   noise      comodulated: every band's j-th burst is the same noise (identical baseband signal);
              random: independent; the noise is identical at the lowest and the highest tone level
   tone       only in the signal interval and only in the tone band's final burst, at the level
@@ -33,7 +35,7 @@ from typing import Dict, List, Optional
 import numpy as np
 
 from .config import (ARRANGEMENTS, FLANK_SLOTS, NO_PRECURSORS, PATTERNS, Condition, Config,
-                     sync_condition, validate)
+                     is_sequence, sync_condition, uses_orders, validate)
 from .procedure import make_order, make_tracks
 from .stimulus import build, sha256
 
@@ -80,7 +82,7 @@ def planned(cfg: Config, seed: int, attempts=(0, 1)) -> List[dict]:
 def schedule(cfg: Config, tr) -> Dict[int, List[int]]:
     """Burst start samples by band, derived from the definition and the trial's logged slots."""
     sr = cfg.sample_rate
-    fixed = tr.arrangement not in PATTERNS
+    fixed = tr.arrangement not in PATTERNS and not is_sequence(tr.arrangement)
     if cfg.lead_ms is not None:
         lead = cfg.lead_ms / 1000
     else:
@@ -156,7 +158,27 @@ def check_trial(cfg: Config, item: dict, amplitude=None, tol_comod: float = 0.02
         if len(finals) != 1 or int(round(tr.target_on_s[iv] * sr)) not in finals:
             probs.append(f"interval {iv + 1}: final burst not synchronous")
     # orders
-    if tr.arrangement in PATTERNS:
+    if is_sequence(tr.arrangement):
+        flank = sorted(FLANK_SLOTS)
+        if len(tr.slots) != tr.n_intervals or any(len(reps) != len(tr.arrangement) for reps in tr.slots):
+            probs.append("precursor sequence: slots do not match the sequence")
+        else:
+            for iv, reps in enumerate(tr.slots):
+                sheared = [r for ch, r in zip(tr.arrangement, reps) if ch == "A"]
+                if any(any(v != 0 for v in r) for ch, r in zip(tr.arrangement, reps) if ch == "S"):
+                    probs.append(f"interval {iv + 1}: an S precursor is not in sync")
+                for r in sheared:
+                    if r[tr.tone_band] != 0 or sorted(v for b, v in enumerate(r) if b != tr.tone_band) != flank:
+                        probs.append(f"interval {iv + 1}: invalid order {r}")
+                if any(r != sheared[0] for r in sheared):
+                    probs.append(f"interval {iv + 1}: the A precursors do not share one order")
+            if "A" in tr.arrangement:
+                firsts = [tuple(reps[tr.arrangement.index("A")]) for reps in tr.slots]
+                if len(set(firsts)) != len(firsts):
+                    probs.append("two intervals of a trial share an order")
+                if item["orders"] is not None and [list(x) for x in firsts] != [list(o) for o in item["orders"]]:
+                    probs.append("orders differ from the session plan")
+    elif tr.arrangement in PATTERNS:
         flank = sorted(FLANK_SLOTS)
         for iv, reps in enumerate(tr.slots):
             for r in reps:
@@ -236,14 +258,18 @@ def audit(cfg: Config, seed: int, amplitude=None, attempts=(0, 1), progress=None
             progress(n + 1, len(items))
     main = [(it, r) for it, r in results if it["phase"] == "main"]
     # one trial length, one interval window, one tone-band schedule in every main trial (and in
-    # every easy trial, which must look like one). P0 trials (no precursors) are shorter by design:
-    # the same holds among them
+    # every easy trial, which must look like one). Trials with fewer precursors (P0, a short
+    # sequence) are shorter by design: the same holds among those with the same number
     looks = [(it, r) for it, r in results if it["phase"] in ("main", "easy")]
     lengths = {r["n_samples"] for _, r in looks}
-    seq = [r for it, r in looks if it["cond"].arrangement != NO_PRECURSORS]
-    p0 = [r for it, r in looks if it["cond"].arrangement == NO_PRECURSORS]
+    by_n: Dict[int, list] = {}
+    for it, r in looks:
+        by_n.setdefault(cfg.precursors(it["cond"].arrangement), []).append(r)
+    seq = by_n.get(cfg.n_precursors, [])
     windows = {tuple(r["window_s"]) for r in seq}
-    for group, tag in ((seq, ""), (p0, "P0 ")):
+    groups = [(by_n[n], "" if n == cfg.n_precursors else "P0 " if n == 0 else f"{n}-precursor ")
+              for n in sorted(by_n, reverse=True)]
+    for group, tag in groups:
         if not group:
             continue
         n_len = len({r["n_samples"] for r in group})
@@ -253,12 +279,13 @@ def audit(cfg: Config, seed: int, amplitude=None, attempts=(0, 1), progress=None
             problems.append(f"{tag}interval windows differ between conditions")
         if cfg.lead_ms is not None and len({r["tone_band_starts"] for r in group}) != 1:
             problems.append(f"{tag}the tone band's bursts move between conditions")
-    # orders over each frozen track: each of the 24 equally often
+    # orders over each frozen track (and each sequence track with an A): each of the 24 equally often
     balance = {}
     for t in make_tracks(cfg):
-        if t.cond.arrangement != "frozen":
+        if not uses_orders(t.cond.arrangement):
             continue
-        cnt = Counter(tuple(reps[0]) for it, r in main if it["track"] == t.id and it["attempt"] == 0
+        at = t.cond.arrangement.index("A") if is_sequence(t.cond.arrangement) else 0
+        cnt = Counter(tuple(reps[at]) for it, r in main if it["track"] == t.id and it["attempt"] == 0
                       for reps in r["slots"])
         balance[t.cond.name] = sorted(set(cnt.values()))
         if len(cnt) != len(cfg.orders()) or len(set(cnt.values())) != 1:
@@ -294,7 +321,7 @@ def describe(rep: dict) -> str:
     L = [f"seed {rep['seed']}  {rep['config']} ({rep['config_hash']}), {rep['amplitude']} levels",
          "  trials checked: " + ", ".join(f"{k} {v}" for k, v in rep["trials_checked"].items())
          + f"  (main trials at attempts {rep['attempts']}, each at the lowest and highest tone level)",
-         f"  trial length: {rep['trial_samples']} samples (a second, shorter one: P0 trials); "
+         f"  trial lengths: {rep['trial_samples']} samples (the shorter: trials with fewer precursors); "
          f"interval window {rep['interval_window_s']} s" if len(rep["trial_samples"]) > 1 else
          f"  one trial length: {rep['trial_samples']} samples; interval window {rep['interval_window_s']} s",
          f"  tallest peak {rep['peak_max']:.3f} (limit 0.95, so no trial is redrawn)",

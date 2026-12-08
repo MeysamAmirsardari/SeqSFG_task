@@ -1,0 +1,4 @@
+{"out": "assets", "prefix": "p_", "dpi": 600, "margin": 0.015,
+ "figures": {"rep": {"pdf": "web/repetition_levels.pdf",
+                     "panels": {"grid": [0, 0, 936, 756]},
+                     "png": null, "mask": [], "keep_letters": true, "partial": false}}}

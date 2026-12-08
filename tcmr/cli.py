@@ -25,7 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .config import NO_PRECURSORS, PATTERNS, Condition, Config, validate
+from .config import NO_PRECURSORS, PATTERNS, Condition, Config, is_sequence, validate
 from .stimulus import band_envelopes, build
 
 PRESET = Path(__file__).resolve().parent / "configs" / "tcmr_main.json"
@@ -81,10 +81,14 @@ DEFAULT_SIM = {"co_sync_0": 52.0, "rand_sync_0": 60.0, "co_ascending_10": 54.0,
 
 
 def sim_thresholds(cfg) -> dict:
-    """A plausible listener for any design: 8 dB of release at sync, shrinking with the shear."""
+    """A plausible listener for any design: 8 dB of release at sync, shrinking with the shear.
+    For a precursor sequence (Exp 2), release is lost in proportion to the sheared precursors."""
     out = dict(DEFAULT_SIM)
     for c in cfg.condition_list():
-        if c.name not in out:
+        if is_sequence(c.arrangement) and c.name not in out:
+            share = c.arrangement.count("A") / len(c.arrangement)
+            out[c.name] = 60.0 if c.envelope == "rand" else 52.0 + 8.0 * share
+        elif c.name not in out:
             out[c.name] = 60.0 if c.envelope == "rand" else min(60.0, 52.0 + 0.25 * c.dt_ms
                                                                   + (1.5 if c.arrangement == "zigzag" else 0))
     return out
@@ -141,12 +145,29 @@ def cmd_design(a):
         how = {"frozen": "shuffled, one order per interval", "reordered": "shuffled every repetition"}
         if c.arrangement == NO_PRECURSORS:
             print(f"  {c.name:<20} x{c.tracks}  no precursors (P0): the final burst alone")
+        elif is_sequence(c.arrangement):
+            # every A of an interval has the same order, so only a change of letter (or an A
+            # before the synchronous final burst) brings bursts of a band closer than in sync
+            seq = c.arrangement + "S"
+            sync_gap = cfg.noi_ms - cfg.burst_ms
+            final_gap = gap if c.arrangement[-1] == "A" else sync_gap
+            closest = gap if any(x != y for x, y in zip(seq, seq[1:])) else sync_gap
+            sheared = (f"A = staircase {sorted(off)} ms, shuffled, one order per interval; "
+                       if "A" in c.arrangement else "")
+            print(f"  {c.name:<20} x{c.tracks}  {len(c.arrangement)} precursor(s) "
+                  f"{' '.join(c.arrangement)} (S in sync; {sheared}gap before the final burst "
+                  f"{final_gap:g} ms, smallest gap {closest:g} ms)")
         elif c.arrangement in PATTERNS:
             print(f"  {c.name:<20} x{c.tracks}  offsets {sorted(off)} ms ({how[c.arrangement]}); "
                   f"smallest gap before the final burst {gap:g} ms")
         else:
             print(f"  {c.name:<20} x{c.tracks}  offsets {off} ms, smallest gap before the final "
                   f"burst {gap:g} ms")
+    from .procedure import main_block_tracks
+    n_main = main_block_tracks(cfg)
+    if n_main < cfg.n_tracks:
+        print(f"blocks: {n_main} tracks interleaved, then a final block of {cfg.n_tracks - n_main} "
+              f"tracks with fewer precursors")
     if cfg.warmup_levels_db:
         print(f"training: {len(cfg.warmup_levels_db)} trials at "
               f"{', '.join(f'{v:g}' for v in cfg.warmup_levels_db)} dB, with feedback, never scored")
@@ -334,7 +355,7 @@ def cmd_demo(a):
     out.mkdir(parents=True, exist_ok=True)
     items = [("co", "sync", 0), ("rand", "sync", 0), ("co", "ascending", 10),
              ("co", "ascending", 20), ("co", "zigzag", 20)]
-    if any(c.arrangement in PATTERNS for c in cfg.condition_list()):
+    if any(c.arrangement in PATTERNS or is_sequence(c.arrangement) for c in cfg.condition_list()):
         items = [(c.envelope, c.arrangement, c.dt_ms) for c in cfg.condition_list()]
     for e, arr, dt in items:
         c = Condition(e, arr, float(dt))

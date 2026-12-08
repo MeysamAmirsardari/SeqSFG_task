@@ -24,8 +24,9 @@ import numpy as np
 from tsync.logbook import now_iso, read_jsonl, write_json_atomic
 from tsync.text import QUESTIONNAIRE
 
-from .config import ARRANGEMENTS, NO_PRECURSORS, PATTERNS, Condition, Config, sync_condition
-from .procedure import Track, easy_positions, make_order, make_tracks
+from .config import (ARRANGEMENTS, NO_PRECURSORS, PATTERNS, Condition, Config, sync_condition,
+                     uses_orders)
+from .procedure import Track, easy_positions, make_order, make_tracks, rest_points
 from .stimulus import build, order_code, sha256
 
 FIELDS = ["row", "phase", "index", "attempt", "status", "reason", "condition", "envelope",
@@ -181,6 +182,12 @@ T = {
     "main_p0": "\n\nSome trials are shorter: each of the three sounds is just that last pulse. "
                "The task is the same: which one had the beep?",       # P0 presets only
     "rest": ("Short break", "Take a moment. Press Space when you are ready."),
+    "p0_block": ("Last part", "Almost done. In this last part each of the three sounds is just the final "
+                 "pulse, with no pulses before it. The task is the same: which sound had the beep? "
+                 "Press Space when you are ready."),                     # p0_last presets only
+    "short_block": ("Last part", "Almost done. In this last part the three sounds are shorter, with "
+                    "fewer pulses before the last one. The task is the same: which sound had the "
+                    "beep? Press Space when you are ready."),            # short_last presets only
     "attention": ("Please stay focused", "Please give the listening task your full attention."),
     "rate": ("Last part: how did the noise sound?",
              "You will hear single noise sequences, without a beep. After each one, tell us how it "
@@ -195,11 +202,12 @@ T = {
 def order_plan(cfg: Config, seed: int, n_intervals: int = 3) -> Dict[int, List[list]]:
     """The orders of every frozen track's trials, fixed by the session seed: per track, each of the
     24 orders once in every 8 trials (24 = 8 trials x 3 intervals), so the three intervals of a
-    trial always get three different orders. A trial played again after a pause keeps its orders."""
+    trial always get three different orders. A trial played again after a pause keeps its orders.
+    A precursor sequence with a sheared precursor (A) gets a plan the same way (Exp 2)."""
     pool = cfg.orders()
     plan: Dict[int, List[list]] = {}
     for t in make_tracks(cfg):
-        if t.cond.arrangement != "frozen":
+        if not uses_orders(t.cond.arrangement):
             continue
         rng = np.random.default_rng([int(seed), 43, t.id])
         seq: List = []
@@ -438,18 +446,23 @@ class Experiment:
                 self.w.close("practice_failed")
                 yield Screen("stopped", *T["stopped"], ("escape",), "end")
                 return
-            n_breaks = (cfg.trials_per_track - 1) // max(cfg.break_every_rounds, 1)
+            n_breaks = len(rest_points(cfg)[0])
             p0 = any(c.arrangement == NO_PRECURSORS for c in cfg.condition_list())
             yield Screen("main", T["main"][0], T["main"][1].format(
                 minutes=int(round(main_minutes(cfg) / 5.0) * 5) or 5, breaks=n_breaks)
-                + (T["main_p0"] if p0 else ""))
+                + (T["main_p0"] if p0 and not cfg.p0_last else ""))
         else:
             yield Screen("resume", *T["resume"])
-        per_round = cfg.n_tracks
+        rests, block_start = rest_points(cfg)    # block_start: the final block (p0_last, short_last)
+        rests = set(rests)
+        last = "short_block" if cfg.short_last else "p0_block"
         while self.done < total:
             i = self.done
-            if i and i % (per_round * cfg.break_every_rounds) == 0 and \
-                    self.w.meta.get("last_break") != i:
+            if i == block_start and self.w.meta.get("last_break") != i:   # the final block
+                self.w.meta["last_break"] = i
+                self.w.event(last, main_trial=i)
+                yield Screen(last, *T[last], min_s=5.0, progress=i / total)
+            elif i in rests and self.w.meta.get("last_break") != i:
                 self.w.meta["last_break"] = i
                 yield Screen("rest", *T["rest"], min_s=5.0, progress=i / total)
             yield from self._easy(i, total)

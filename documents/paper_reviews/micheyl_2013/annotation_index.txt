@@ -1,0 +1,74 @@
+Page references: 26-page NIH author manuscript.
+Yellow=pre-task/sample; Blue=task/stimuli; Green=measurement/analysis.
+
+PDF p.4 [prep] PRE-TASK: Seven listeners aged 19-28. Pure-tone audiometry with Madsen Conera / TDH-49; thresholds <=20 dB HL at octave frequencies 250-8000 Hz. Written consent and compensation; double-walled booth. This paragraph explicitly describes the Experiment 1 sample; demographics and screening details for the two new Experiment 2 listeners are not separately given.
+
+PDF p.4 [task] STIMULUS PARAMETERS: 100-ms tones, 20-ms ramps, B=1000 Hz; A lower by 1/3/6/9/15 semitones. 12 A + 12 B tones; 100-ms same-frequency gaps; 2.3 or 2.4 seconds; nominal 60 dB SPL.
+
+PDF p.5 [task] LEVEL MANIPULATION: A-level rove +/-4 dB. A B tone after the first four may be raised by 4 dB with probability 0.5. A fixed stimulus change, not an individually estimated threshold.
+
+PDF p.5 [prep] EXPERIMENT 1: 10 conditions x 28 presentations = 280 trials/listener. Alternating blocks always first for familiarization; frequency separation randomized. Instructions define one/two streams and request a judgment toward the end. No separate practice count or pass criterion is stated.
+
+PDF p.5 [task] PLAYBACK/RESPONSE: MATLAB; Lynx22 24-bit DAC; Sennheiser HD580, identical sound at both ears. Keys 1 and 2 for the subjective task. Acoustic calibration method/coupler is not specified.
+
+PDF p.5 [measure] EXPERIMENT 1 MEASURES: Count of two-stream responses; Bayesian estimates of P(two streams) and its probit transform d. This d is not the detection-sensitivity d-prime used in Experiment 2.
+
+PDF p.7 [prep] EXPERIMENT 2 SAMPLE: L1-L6 from Experiment 1, plus new listeners L8 and L9; total 8. L7 did not participate.
+
+PDF p.7 [task] EXPERIMENT 2 TASK: Detect a fixed +4 dB change (60 to 64 dB SPL), present on half the trials and never in the first four B tones. Ignore random-level A tones plus spurious A increments. Correct/wrong visual feedback follows each response.
+
+PDF p.8 [task] EXPERIMENT 2: Feedback continuation; five separations and two presentation modes.
+
+PDF p.8 [prep] EXPLICIT PRACTICE ORDER: B-only -> 15 semitones alternating then synchronous -> 9 -> 6 -> 3 -> 1, alternating then synchronous at each step. At least 100 trials for each mode x separation practice block. Thus at least 1000 distractor-present practice trials are implied, plus an unspecified B-only practice count. No performance cutoff or training duration stated.
+
+PDF p.8 [task] TEST PHASE: Randomized condition-block order; blocks of 51/52 trials. Modes not mixed within blocks but both occur within a session. 104-216 trials per condition/listener; >200 in 86% of cases. Exact per-person counts and session duration are not listed.
+
+PDF p.8 [measure] RAW MEASURES: Hits and false alarms. DERIVED: Sensitivity d-prime and response bias c-prime, estimated with the Bayesian model in Appendix B.
+
+PDF p.8 [measure] COMPARISONS: Posterior differences in d-prime between alternating and synchronous presentation, for individuals and the group; 95% credible intervals.
+
+PDF p.8 [measure] RESPONSE BIAS: Group posterior estimates of c-prime; zero indicates no bias.
+
+PDF p.9 [prep] EXPERIMENT 2a SAMPLE: L1,L2,L3,L4,L6,L8 (6 listeners).
+
+PDF p.9 [task] EXPERIMENT 2a CONTROL: Same task/method as Experiment 2, but distractors above the target; only 6 and 15 semitones. Same analysis. No separate detailed practice schedule or exact per-listener trial count is supplied here.
+
+PDF p.10 [prep] PRIOR TASK EXPERIENCE: Authors explicitly state that Experiment 2a occurred after Experiment 2, and discuss a possible carryover of attending to the higher-pitch stream.
+
+PDF p.10 [prep] EXPERIMENT 3 SAMPLE: L1-L6 and L8 (7 listeners).
+
+PDF p.10 [task] EXPERIMENT 3: Same base detection task; fixed 15-semitone separation; randomized onset delays 0,35,50,71,100 ms. Measures performance as a function of delay, not an adaptive asynchrony threshold.
+
+PDF p.10 [measure] EXPERIMENT 3 ANALYSIS: Onset-delay factor replaces frequency-separation factor; presentation-mode factor removed.
+
+PDF p.11 [measure] EXPERIMENT 3 COMPARISONS: Posterior differences in d-prime between delay conditions, with 95% credible intervals.
+
+PDF p.12 [prep] EXPERIMENT 4 SAMPLE: L1-L6 and L8 (7 listeners).
+
+PDF p.12 [task] EXPERIMENT 4: Synchronous target/distractor, nominal separation 15 semitones. Compare fixed A=420.45 Hz with alternating A=433.07/407.84 Hz; B=1000 Hz. Same intensity-change detection task.
+
+PDF p.12 [measure] EXPERIMENT 4 ANALYSIS: Same general Bayesian approach; compare fixed versus varying distractor frequency.
+
+PDF p.12 [measure] EXPERIMENT 4 OUTCOMES: d-prime for each of the two conditions and their posterior difference; group and individual comparisons continue on page 13.
+
+PDF p.14 [measure] APPENDIX A: Binomial response-count model for Experiment 1; probit link. Full hierarchical model continues on pages 15-16.
+
+PDF p.16 [measure] ESTIMATION METHOD: MCMC in rjags/R, 50,000 burn-in draws, 50,000 subsequent draws thinned to 5,000. These are analysis settings, not participant trials.
+
+PDF p.16 [measure] APPENDIX B: Binomial models for hits and false alarms, target-present/absent trial denominators; infer d-prime and c-prime. Equations 7-10 and criterion relation follow.
+
+PDF p.16 [measure] Criterion relation: c-prime = c - 0.5*d-prime in the authors' parameterization. Do not confuse criterion c-prime with subjective-streaming probit d.
+
+PDF p.20 [task] FIGURE INDEX: Stimulus schematic.
+
+PDF p.21 [measure] FIGURE INDEX: Experiment 1: probability of two-stream reports.
+
+PDF p.22 [measure] FIGURE INDEX: Experiment 2: individual d-prime.
+
+PDF p.23 [measure] FIGURE INDEX: Experiment 2: group d-prime and mode differences.
+
+PDF p.24 [measure] FIGURE INDEX: Experiment 2: individual mode differences.
+
+PDF p.25 [measure] FIGURE INDEX: Experiment 2: group response bias c-prime.
+
+PDF p.26 [measure] FIGURE INDEX: Experiment 3: d-prime versus onset delay.

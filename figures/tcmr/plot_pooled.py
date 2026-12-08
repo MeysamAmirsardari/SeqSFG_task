@@ -113,7 +113,7 @@ if __name__ == "__main__":
                          "axes.spines.top": False, "axes.spines.right": False,
                          "pdf.fonttype": 42, "svg.fonttype": "none"})
     INK, ACC, GREY = "#1f2933", "#2f5d8a", "#8a96a3"
-    SESS = ["#7fa7c9", "#5e8c6a", "#a08cb8", "#c9a227", "#4f6d8f", "#8fb3a3", "#6b5b8a", "#9aa5b1"]
+    SESS = ["#7fa7c9", "#5e8c6a", "#a08cb8", "#c9a227", "#4f6d8f", "#8fb3a3", "#6b5b8a", "#9aa5b1", "#3d7d7d", "#b07aa1", "#7a8b3c", "#5a6f9e"]
     SESS = [SESS[j % len(SESS)] for j in range(len(S))]
     one_preset = len({s[1].name for s in S}) == 1
     fig, ax = plt.subplots(figsize=(5.0, 3.3))
@@ -150,7 +150,7 @@ if __name__ == "__main__":
     ax.set_ylabel("CMR (dB): random − comodulated")
     codes = list(dict.fromkeys(str(s[0]["code"]) for s in S))
     ax.set_title(f"{codes[0]}: sessions pooled" if len(codes) == 1 else
-                 " + ".join(codes) + ": listeners pooled", loc="left", fontsize=9.5, color=INK)
+                 (" + ".join(codes) if len(codes) <= 4 else f"{len(codes)} listeners, {codes[0]} to {codes[-1]}") + ": listeners pooled", loc="left", fontsize=9.5, color=INK)
     ax.legend(frameon=False, fontsize=6.5, loc="upper left", bbox_to_anchor=(1.01, 1.0), handlelength=1.2)
     fig.text(0.01, 0.005, f"Pooled shared-slope fit over {len(S)} sessions" + (f" ({', '.join(trimmed)} of main trials)" if trimmed else "") + f"; bars from {a.reps} re-run "
              f"staircases.\nSmall points: each session alone" + (f" (preset {S[0][1].name})" if one_preset else "") + ". Levels uncalibrated.", fontsize=5.6, color="0.45")

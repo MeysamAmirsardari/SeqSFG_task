@@ -1,0 +1,29 @@
+{
+ "p_rep_grid": {
+  "source": "/Users/eminent/Res/SeqSFG/presentations/temporal_coherence_students/tc_students_v1_src/web/repetition_levels.pdf",
+  "figure": "rep",
+  "panel": "grid",
+  "box": [
+   0,
+   0,
+   936,
+   756
+  ],
+  "fig_box": [
+   -2.52,
+   22.44,
+   931.2,
+   762.36
+  ],
+  "px": [
+   7781,
+   6166
+  ],
+  "aspect": 1.2619,
+  "svg": "p_rep_grid.svg",
+  "svg_aspect": 1.2619,
+  "raster": false,
+  "svg_kb": 172,
+  "note": ""
+ }
+}

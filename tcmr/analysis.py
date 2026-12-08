@@ -18,6 +18,24 @@ added release, negative = they took release away) and co_vs_p0_{key} = the comod
 {key} minus co at P0 (positive = harder than with no precursors); random_baseline_shift_none_0 is
 rand P0 minus rand sync.
 
+Precursor sequences (Exp 2, plan B+, preset tcmr_exp2, 2026-12-08; see config.py). Each block has
+one random reference, the all-S sequence of its length (rand_SSSSS_0 for five precursors, rand_S_0
+for one), used for every comodulated sequence of that length unless it has its own: random
+thresholds did not depend on precursor timing in Exp 1. Reported (dB, + = harder):
+
+    shear_cost_{seq}_{dT}      co threshold minus co of the all-S sequence of the same length:
+                               AAAAA (Exp 1's kept-vs-lost contrast), SSSSA (the last precursor
+                               sheared), AAAAS (only the last one in sync), A (one precursor)
+    switch_AAAAS_{dT}_vs_AAAAA co AAAAS minus co AAAAA: negative = one synchronous last precursor
+                               gave release back (a mixed sequence against the uniform sequence of
+                               its first letter, when that is not all-S)
+    co_vs_full_{S...}_0        co of a shorter all-S sequence minus co SSSSS (fewer precursors,
+                               measured in another block)
+    random_baseline_shift_{S...}_0   the same for the random references
+
+With one random reference per block, a CMR drop within a block equals the shear cost, so it is not
+reported twice.
+
 The top of the level range (2026-11-15). A track cannot go above max_db, so a listener whose
 threshold is near or above it is not measured like the others. Two things are reported:
 
@@ -44,7 +62,7 @@ import numpy as np
 
 from tsync.logbook import read_jsonl
 
-from .config import NO_PRECURSORS, Condition, Config
+from .config import NO_PRECURSORS, Condition, Config, is_sequence, sync_condition
 from .procedure import CEILING_CALLS, Track, fit
 
 
@@ -102,12 +120,33 @@ def summarize(folder: Path) -> dict:
         xs, ys = zip(*pts)
         return float(np.interp(dt, xs, ys))
 
+    def seq_rand(c):                              # Exp 2: the block's random reference
+        own = f"rand_{c.arrangement}_{c.dt_ms:g}"
+        return th[own] if own in th else th.get(f"rand_{'S' * len(c.arrangement)}_0")
+
     cmr, contrasts = {}, {}
     co_sync = g("co_sync_0")
+    co0 = sync_condition(cfg, "co")
+    sync_key = f"{co0.arrangement}_{co0.dt_ms:g}" if co0 is not None else "sync_0"
     for c in cfg.condition_list():
         if c.envelope != "co" or c.name not in th:
             continue
         key = f"{c.arrangement}_{c.dt_ms:g}"
+        if is_sequence(c.arrangement):            # precursor sequences (Exp 2)
+            n = len(c.arrangement)
+            r = seq_rand(c)
+            cmr[key] = None if r is None else r - th[c.name]
+            all_s = g(f"co_{'S' * n}_0")
+            if "A" in c.arrangement and all_s is not None:
+                contrasts[f"shear_cost_{key}_db"] = th[c.name] - all_s
+            first = c.arrangement[0] * n
+            if first != c.arrangement and "A" in first:
+                u = g(f"co_{first}_{c.dt_ms:g}")
+                if u is not None:
+                    contrasts[f"switch_{key}_vs_{first}_db"] = th[c.name] - u
+            if "A" not in c.arrangement and n < cfg.n_precursors and g(f"co_{'S' * cfg.n_precursors}_0") is not None:
+                contrasts[f"co_vs_full_{key}_db"] = th[c.name] - th[f"co_{'S' * cfg.n_precursors}_0"]
+            continue
         arr = c.arrangement if c.arrangement == NO_PRECURSORS else "sync" if c.dt_ms == 0 else c.arrangement
         r = rand_at(arr, c.dt_ms)
         cmr[key] = None if r is None else r - th[c.name]
@@ -120,7 +159,8 @@ def summarize(folder: Path) -> dict:
                 contrasts[f"order_cost_zigzag_vs_ascending_{c.dt_ms:g}_db"] = th[c.name] - a
     p0 = f"{NO_PRECURSORS}_0"
     for key, v in list(cmr.items()):
-        if key not in ("sync_0", p0) and v is not None and cmr.get("sync_0") is not None:
+        if key not in ("sync_0", p0) and v is not None and cmr.get("sync_0") is not None \
+                and not is_sequence(key.rsplit("_", 1)[0]):
             contrasts[f"cmr_drop_{key}_db"] = cmr["sync_0"] - v
     for c in cfg.condition_list():            # against no precursors (P0), where it was measured
         key = f"{c.arrangement}_{c.dt_ms:g}"
@@ -143,7 +183,12 @@ def summarize(folder: Path) -> dict:
                 and c.name in th and "rand_sync_0" in th:
             contrasts[f"random_baseline_shift_{c.arrangement}_{c.dt_ms:g}_db"] = \
                 th[c.name] - th["rand_sync_0"]
-    cmr.setdefault("sync_0", None)
+    full_rand = f"rand_{'S' * cfg.n_precursors}_0"
+    for c in cfg.condition_list():            # Exp 2: the random reference of a shorter block
+        if c.envelope == "rand" and is_sequence(c.arrangement) and c.name in th \
+                and c.name != full_rand and full_rand in th:
+            contrasts[f"random_baseline_shift_{c.arrangement}_{c.dt_ms:g}_db"] = th[c.name] - th[full_rand]
+    cmr.setdefault(sync_key, None)
     # the standard CMR reference: the tone's band alone (no flanking bands)
     cmr_ref = {}
     if "ref_sync_0" in th:
@@ -180,8 +225,8 @@ def summarize(folder: Path) -> dict:
                      f"is a bound too")
     if f.get("converged") is False:
         flags.append("the threshold fit did not converge")
-    if cmr["sync_0"] is not None and cmr["sync_0"] < 3:
-        flags.append(f"CMR at sync is {cmr['sync_0']:.1f} dB (< 3 dB): little across-band release")
+    if cmr[sync_key] is not None and cmr[sync_key] < 3:
+        flags.append(f"CMR at sync is {cmr[sync_key]:.1f} dB (< 3 dB): little across-band release")
     vols = sorted({r["volume"] for r in rows if r["status"] == "ok" and r["volume"] is not None})
     if len(vols) > 1:
         flags.append(f"system volume varied: {vols}")

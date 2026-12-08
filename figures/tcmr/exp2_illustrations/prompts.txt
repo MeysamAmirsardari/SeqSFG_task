@@ -1,0 +1,38 @@
+Generated using the built-in image_gen tool, December 8, 2026.
+Style reference: codex-clipboard-90e28d43-6806-4fac-ab60-40156c779b43.jpg.
+Illustrative schematics, not quantitative stimulus plots. Axes use ordinal burst positions.
+
+Initial prompt set:
+Create a clean, precise scientific educational illustration for an auditory experiment, matching the attached STYLE REFERENCE: white background, flat filled smooth noise-envelope silhouettes, medium muted blue flankers, dark navy 1000-Hz masker band, black sans-serif labels, thin black time axes, sparse dotted vertical guides, generous space. This is a new schematic of DIFFERENT CONTENT, not the gate/envelope experiment in the reference. No photography, gradients, shadows, decorative icons, watermarks.
+Title verbatim: "B+  Which precursors determine grouping?"
+Landscape large sharp figure, SIX small panels in a 2-row by 3-column grid. Each panel is a frequency-by-time diagram with EXACTLY five horizontal frequency rows descending 4000, 2000, 1000, 500, 250 Hz. Label frequencies at left of each panel; bold 1000. All burst silhouettes rise above their baseline, like the reference. Burst width represents 50 ms; periods are 200 ms. Each burst has a smooth two-lobed internal contour. Within each comodulated burst, the contour is shared across its five bands, translated along time when sheared. New contour at each successive burst.
+Panels titles and sequence, in reading order:
+"SSSSS — synchronous history": five synchronous precursor stacks at 0,200,400,600,800 ms followed by a synchronous final probe stack at1000 ms.
+"AAAAA — sheared history": five sheared precursor stacks followed by a synchronous final probe.
+"SSSSA — last precursor sheared": first FOUR synchronous stacks, then ONE sheared stack, then synchronous final probe.
+"AAAAS — last precursor synchronous": first FOUR sheared stacks, then ONE synchronous stack, then synchronous final probe.
+"S — one synchronous precursor": ONE synchronous stack at800 ms then synchronous probe1000 ms; empty earlier timeline.
+"A — one sheared precursor": ONE sheared stack at800 ms then synchronous probe1000 ms; empty earlier timeline.
+S means all bands start simultaneously. A means fixed offsets from the 1000-Hz band: 4000Hz +40ms,2000Hz -40ms,1000Hz 0ms,500Hz -20ms,250Hz +20ms. Use this SAME stagger on every sheared stack. Final probe is ALWAYS synchronous. The 1000-Hz band is navy throughout. Add a short BLACK target-tone line ONLY inside the 1000-Hz FINAL probe in each panel, with one clear "tone" callout.
+Use horizontal time axes with ticks0,400,800,1000 and label"ms". Subtle dotted vertical reference at1000ms helps identify fixed synchronous probe. Panels use same horizontal scale. The target interval shown is one signal-containing interval of a 3AFC task.
+Small bottom note verbatim: "S: synchronous. A: sheared, with offsets −40 to +40 ms. Final probe unchanged across conditions."
+Second bottom note: "Schematic envelopes; proposed conditions, not results."
+Do NOT include any claims that CMR is kept/lost, rhythm is ruled out, any numerical results, or a prediction table. Faithfully render number of bursts and condition names.
+
+Create a clean precise scientific educational illustration matching attached STYLE REFERENCE: white background, flat filled smooth two-lobed envelope silhouettes in muted blue, darkest navy 1000-Hz band, simple black sans-serif lettering, thin black axes, sparse dotted vertical alignment guides, generous whitespace. New scientific content, NOT the reference's gate/envelope manipulation. No gradients/shadows/icons/watermarks.
+Title verbatim: "Selective grouping  Does earlier membership guide detection?"
+Landscape large high-resolution illustration, FOUR panels in a 2-by-2 grid, with a compact sequence-control strip beneath. Each panel shows frequency vs time with EXACTLY five rows descending4000,2000,1000,500,250Hz, labels left and bold1000. A=250+2000Hz; B=500+4000Hz. Draw FIVE precursor stacks at0,200,400,600,800ms plus one FINAL PROBE stack at1000ms. Width50ms, all gates synchronous. These are rounded filled envelope silhouettes, never rectangular blocks. Dark navy1000Hz in every stack. Add short black target-tone line inside1000Hz finalprobe ONLY. Use two clearly different smooth envelope contours within each stack: U (peaks early and late, dip center), V (broad center peak with small early shoulder). Shared envelope means IDENTICAL contour within the same stack, even when dark navy vs blue.
+Top-left title "A → A | membership preserved": five precursors with target-band contourU shared by250 and2000Hz; 500and4000Hz contourV. Finalprobe targetU shared250and2000; otherpairV.
+Top-right title "A → B | membership switched": SAME fiveprecursors as top-left; finalprobe targetU shared500and4000Hz;250and2000 contourV.
+Bottom-left title "B → A | membership switched": fiveprecursors targetU shared500and4000;250and2000 contourV. Finalprobe EXACTLY same as top-left.
+Bottom-right title "B → B | membership preserved": SAME fiveprecursors as bottom-left; finalprobe EXACTLY same as top-right.
+For every stack: use mediumblue for the two flankers sharing the target's envelope, pale desaturated blue for the other pair, navy for targetband. Across precursor positions change the specific U,V shapes, but retain within-stack sharing. All panels share identical on-frequency precursor waveform contours. Finalprobe tokens fresh. Label above timeline"5 precursors" and"probe". Axes milliseconds ticks0,400,800,1000.
+Beneath panels write "Same probe across histories: compare A→A with B→A, and A→B with B→B."
+Compact bottom strip titled"Persistence control" with two clean textual arrow sequences:
+"Immediate: U U H H H H H P"
+"Shared ending: H H H H H U U P"
+Legend directly below: "H: grouping precursor. U: independent envelopes in all bands. P: probe."
+Footer: "Group A: 250 + 2000 Hz. Group B: 500 + 4000 Hz. Schematic, not data."
+Do not draw any result charts or claim an observed effect. Make shapes/frequency memberships accurate and text exceptionally legible. Keep the same visual vocabulary as supplied reference.
+
+Revision instructions: Replace millisecond axes with ordinal burst positions; correct the synchronous/sheared slot patterns in B+; use consistently matched two-lobed envelopes for target-correlated bands and a distinct single-lobed contour for the other group; add a white target-tone marker to the 1000-Hz final probe in all four selective-grouping panels. Preserve reference blue/navy palette and white background.

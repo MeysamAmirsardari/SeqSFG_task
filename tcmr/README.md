@@ -220,3 +220,56 @@ For an uncalibrated pilot, add `--uncalibrated` to `run`; the seeds are already 
   - Neither alert changes a sound, a level or the trial plan, so `tcmr_exp1c` keeps its hash (88f99b787a2fba3e) and its seeds. `session.json` records the settings (`attention`), `events.jsonl` each alert (`attention_alert`, with its trigger), and `analyze` counts them. Sessions before S111 ran without alerts.
 - **Eligibility is measured, not declared.** The only eligibility criterion is the hearing screen (`audiometry/README.md`); the only performance gate is the practice block above. There is no exclusion on any diagnosis, condition or demographic characteristic, self-reported or documented. In particular, a self-reported neurodevelopmental or auditory-processing condition (ASD, ADHD, APD, dyslexia) is **never** grounds for exclusion. Two reasons: the measure is a level difference at the ear through one fixed chain, which the audiometric screen already bounds; and no principled line separates such a condition from musicianship, bilingualism or anxiety, each of which has its own auditory-attention literature and none of which is screened here.
 - **Self-reported conditions are recorded and reported.** Every listener is asked the same intake question, in the same words, before the screen, with "prefer not to say" available; nothing is recorded from an unsolicited disclosure that is not asked of everyone. The answers are stored with the consent records, not in `data/`, and are reported as participant characteristics. Where a listener's self-report is relevant to a primary outcome, run the primary test twice, with and without them, and report both — as for a threshold above the range. Fix this before seeing any listener's d' or CMR.
+
+## Experiment 2: which precursors decide the grouping? (`tcmr_exp2`, plan B+, 2026-12-08)
+
+Preset `tcmr_exp2` (hash `ac04bfdf8271fc60`). In Exp 1, shearing all five precursors at the 20-ms step raised the comodulated threshold by about 3.2 dB, and the release seen at sync (about +3.5 dB) was nearly gone. Exp 2 asks which precursors decide: a build-up over all of them, the latest one, a reset by any change, or the rhythm of the final burst against the precursors' beat. Background: `literature/tcmr_exp2_options_2026-12-03.md` (Plan B) and the sketch `literature/tcmr_exp2_bplus_2026-12-07.png`.
+
+- **Stimuli:** exp1f's, unchanged: five 20-Hz bands, 50-ms bursts every 200 ms at their natural level, the 80-ms lead, a synchronous final burst carrying the 1-kHz tone, 3 intervals, 2-down 1-up, 32 trials per track. Training, practice, the 6-of-8 gate, re-runs and the override are exp1f's too. No easy trials; attention alerts stay on.
+- **Precursor sequences (new, `config.py`):** one letter per precursor. S plays the bands in sync. A shears them at the 20-ms step by the interval's shuffled order: the staircase from −40 to +40 ms with the tone band at 0, as in Exp 1's `frozen`.
+  - Every A of an interval takes the same order, and the three intervals of a trial take three different ones. Over a track each of the 24 orders comes once in every 8 trials.
+  - SSSSS and AAAAA are Exp 1's `sync` and `frozen` sounds, sample for sample (same seed and orders).
+
+| block | condition | tracks | what it asks |
+|---|---|---|---|
+| main: 5 precursors, interleaved | co SSSSS | 2 | Exp 1 sync: release kept |
+| | co AAAAA (20 ms) | 2 | Exp 1 at 20 ms: release lost |
+| | co SSSSA | 2 | does the latest precursor decide? |
+| | co AAAAS | 2 | can one synchronous precursor at the end restore grouping? |
+| | rand SSSSS | 1 | the block's random reference |
+| last: 1 precursor | co S | 2 | one synchronous precursor |
+| | co A | 2 | one sheared precursor: there is no beat to break, so rhythm cannot explain a loss |
+| | rand S | 1 | the block's random reference: is there release after one precursor at all? |
+
+- **Predictions:**
+  - build-up: SSSSA kept, AAAAS lost, A partly lost;
+  - latest burst decides: SSSSA lost, AAAAS kept, A lost;
+  - reset by any change: SSSSA kept, AAAAS kept, A lost;
+  - rhythm: SSSSA and AAAAS either way, A kept.
+- **Why a final block (`short_last`):** from exp1c to exp1e, which interleaved the short P0 trials, rand_sync moved from 69.1 to 64.3 dB (p = 0.05; easy trials and alerts came in too, so the cause is not settled). To be safe, sequences of different lengths are not mixed. The listener sees a "Last part" screen before the one-precursor block.
+- **Why rand S (one track more than the 13 sketched on 12-07):** without it, S = A could mean that one sheared precursor costs nothing, or that there is no release after one precursor at all. It adds about 2 min.
+- **Breaks:** in the main block, one every 9 rounds (after 81, 162 and 243 main trials); then the "Last part" screen after 288; and one more halfway through the last block, after 368 of the 448.
+- **Time:** the main part is as long as exp1f's, 42 min at a naive pace in both (47 min in all, simulated). S118 to S120 took 55, 48 and 50 min under exp1f; expect the same.
+- **Analysis (`analyze`):**
+  - CMR per condition against its block's random reference (rand SSSSS or rand S). In Exp 1 the random thresholds did not depend on precursor timing.
+  - `shear_cost_{seq}_20`: co minus co of the all-S sequence of the same length. For AAAAA it is Exp 1's kept-vs-lost contrast; also SSSSA, AAAAS and A.
+  - `switch_AAAAS_20_vs_AAAAA`: negative means one synchronous last precursor gave release back.
+  - `co_vs_full_S_0` and `random_baseline_shift_S_0`: the one-precursor block against the main block.
+  - The session figure shows the release in every comodulated condition, block by block.
+- **Power:** a contrast between two 2-track conditions carries about 2.2 dB of measurement noise. Exp 1's 3.2-dB effect then gives dz 1.45: 6 listeners for 80% power, 8 for 90%. Plan 10 usable.
+- **Older presets:** every one keeps its hash, its sounds and its session plan, including where the breaks fall (`tests/test_tcmr_exp2.py`).
+- **Seeds:** 20261301 to 20261326 (2 pilots and 24 listeners). All 26 passed the check under exp2 with uncalibrated levels on 2026-12-08 (932 trials each, tallest peak 0.53 to 0.67). `run --seed next` takes them in order.
+
+**Pilot (proposed 2026-12-08; confirm it before the first naive listener).** The first two seeds. P00 can be one of them, reported separately and never as a naive listener.
+- **Go** if each pilot session:
+  - ends within about 55 min;
+  - has no track at ceiling and passes the practice gate;
+  - shows Exp 1's effect: co AAAAA above co SSSSS (`shear_cost_AAAAA_20_db` > 0). With 2 tracks each, a true 3.2-dB effect comes out positive 93% of the time.
+- If one pilot misses the last rule, run a third.
+- CMR at SSSSS and at S (rand minus co) are reported as they come, with no rule on them.
+
+```bash
+python -m tcmr design  --config tcmr/configs/tcmr_exp2.json
+python -m tcmr run     --config tcmr/configs/tcmr_exp2.json --code P00 --seed next --uncalibrated --volume 55
+python -m tcmr analyze data/P00/tcmr_session_NN
+```

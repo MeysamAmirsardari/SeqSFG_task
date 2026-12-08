@@ -51,6 +51,19 @@ the usual silences between intervals). Comodulated and random P0 give the CMR of
 without any context, the baseline for what the precursors add or take away. It needs dT = 0 and a
 comodulated or random envelope. Examples, practice and easy trials keep using the sync condition.
 Added to Exp 1 from S114 (preset tcmr_exp1e); every other condition is built exactly as before.
+
+Precursor sequences (Exp 2, plan B+, 2026-12-08). An arrangement written with the letters S and A
+gives each precursor its own timing, one letter per precursor in order, so its length is the
+number of precursors: S plays the bands in sync, A shears them by the interval's frozen order
+(the staircase -2..+2 x dT with the bands shuffled, the tone band at 0, as `frozen`). Every A
+precursor of an interval takes the same order; the three intervals take three different orders,
+balanced over a track by the session plan, as for `frozen`. The final burst is synchronous as
+always. SSSSS and AAAAA are Exp 1's sync and frozen sounds sample for sample (same seed, same
+orders); SSSSA and AAAAS switch the last precursor; S and A have one precursor. A sequence with
+an A needs dT > 0, one without needs dT = 0, so each sound has one name (co_SSSSS_0, co_SSSSA_20).
+
+With `short_last`, the tracks with fewer precursors than n_precursors (a short sequence, or P0)
+run as their own block after all other tracks, as P0 does with `p0_last` (exp1f).
 """
 from __future__ import annotations
 
@@ -69,6 +82,8 @@ ARRANGEMENTS: Dict[str, Tuple[int, ...]] = {
 NO_PRECURSORS = "none"
 PATTERNS = ("frozen", "reordered")        # drawn per interval (frozen) or per repetition
 FLANK_SLOTS = (-2, -1, 1, 2)
+SEQ_LETTERS = frozenset("SA")             # precursor sequences (Exp 2): S in sync, A sheared
+MAX_SEQUENCE = 8
 NEW_DEFAULTS = {"lead_ms": None,           # fields added after sessions were recorded: left out of
                 "practice_min_correct": 0,  # the hash at these values, so old hashes stay the same
                 "example_db": 80.0,
@@ -76,7 +91,19 @@ NEW_DEFAULTS = {"lead_ms": None,           # fields added after sessions were re
                 "practice_reruns": 0,
                 "practice_override": False,
                 "easy_trials": 0,
-                "easy_db": 85.0}
+                "easy_db": 85.0,
+                "p0_last": False,
+                "short_last": False}
+
+
+def is_sequence(arrangement) -> bool:
+    """A precursor sequence (Exp 2): one letter per precursor, S in sync, A sheared (SSSSA, S...)."""
+    return isinstance(arrangement, str) and arrangement != "" and set(arrangement) <= SEQ_LETTERS
+
+
+def uses_orders(arrangement) -> bool:
+    """Each interval takes one shuffled order from the session plan: frozen, or a sequence with an A."""
+    return arrangement == "frozen" or (is_sequence(arrangement) and "A" in arrangement)
 
 
 class ConfigError(ValueError):
@@ -160,6 +187,12 @@ class Config:
                                           # part of the main part; a wrong answer asks for attention.
                                           # They never enter a track or a threshold
     easy_db: float = 85.0
+    p0_last: bool = False                 # 2026-12-07: the no-precursor (P0) tracks run as their own
+                                          # block after all other tracks, not interleaved with them
+                                          # (exp1f); the other tracks keep exp1c's order exactly
+    short_last: bool = False              # 2026-12-08: every track with fewer precursors than
+                                          # n_precursors (a short sequence such as S or A, or P0)
+                                          # runs in a final block of its own (Exp 2, tcmr_exp2)
     ratings: Tuple[Tuple, ...] = (("sync", 0.0), ("ascending", 10.0), ("ascending", 20.0),
                                   ("zigzag", 10.0), ("zigzag", 20.0))
     rating_reps: int = 2
@@ -180,8 +213,10 @@ class Config:
     def offsets_ms(self, arrangement: str, dt_ms: float) -> List[float]:
         """Offsets by band for a fixed arrangement. A pattern has no fixed assignment: this is its
         staircase before the bands are shuffled (the set of offsets every interval uses)."""
-        if arrangement in PATTERNS:
+        if arrangement in PATTERNS or (is_sequence(arrangement) and "A" in arrangement):
             return [s * dt_ms for s in ARRANGEMENTS["ascending"]]
+        if is_sequence(arrangement):                  # S only: every precursor in sync
+            return [s * dt_ms for s in ARRANGEMENTS["sync"]]
         return [s * dt_ms for s in ARRANGEMENTS[arrangement]]
 
     def orders(self) -> List[Tuple[int, ...]]:
@@ -196,8 +231,11 @@ class Config:
         return out
 
     def precursors(self, arrangement: str) -> int:
-        """Precursor bursts before the final burst: n_precursors, or none for P0."""
-        return 0 if arrangement == NO_PRECURSORS else self.n_precursors
+        """Precursor bursts before the final burst: n_precursors, none for P0, and one per letter
+        for a precursor sequence."""
+        if arrangement == NO_PRECURSORS:
+            return 0
+        return len(arrangement) if is_sequence(arrangement) else self.n_precursors
 
     def burst_gap_ms(self, slot_from: int, slot_to: int, dt_ms: float) -> float:
         """Silence between a band's burst at slot_from and its next burst at slot_to, one onset
@@ -238,9 +276,10 @@ class Config:
 
 def sync_condition(cfg: Config, envelope: str) -> Optional[Condition]:
     """The condition the examples, practice and easy trials use: the first with this envelope at
-    0 ms that has precursors (P0 never stands in for it)."""
+    0 ms that has the full n_precursors (P0 or a short sequence never stands in for it)."""
     return next((c for c in cfg.condition_list() if c.envelope == envelope and c.dt_ms == 0
-                 and c.arrangement != NO_PRECURSORS), None)
+                 and c.arrangement != NO_PRECURSORS
+                 and cfg.precursors(c.arrangement) == cfg.n_precursors), None)
 
 
 def validate(cfg: Config) -> Config:
@@ -248,15 +287,31 @@ def validate(cfg: Config) -> Config:
         raise ConfigError("the arrangements are defined for five bands")
     if cfg.ramp_ms * 2 > cfg.burst_ms or cfg.burst_ms >= cfg.noi_ms:
         raise ConfigError("bursts must fit their ramps and be shorter than the onset interval")
-    patterned = [c for c in cfg.condition_list() if c.arrangement in PATTERNS]
+    patterned = [c for c in cfg.condition_list() if c.arrangement in PATTERNS
+                 or uses_orders(c.arrangement)]
     patterned += [Condition("co", a, float(d)) for a, d in cfg.ratings if a in PATTERNS]
     for c in cfg.condition_list():
-        if c.arrangement not in ARRANGEMENTS and c.arrangement not in PATTERNS:
+        if c.arrangement not in ARRANGEMENTS and c.arrangement not in PATTERNS \
+                and not is_sequence(c.arrangement):
             raise ConfigError(f"unknown arrangement {c.arrangement}")
         if c.envelope not in ("co", "rand", "ref"):
             raise ConfigError("envelope must be co, rand or ref (the tone's band alone)")
         if c.arrangement == NO_PRECURSORS and (c.dt_ms != 0 or c.envelope not in ("co", "rand")):
             raise ConfigError(f"{c.name}: no precursors (P0) needs dT = 0 and a co or rand envelope")
+        if is_sequence(c.arrangement):
+            seq = c.arrangement
+            if c.envelope not in ("co", "rand"):
+                raise ConfigError(f"{c.name}: a precursor sequence needs a co or rand envelope")
+            if len(seq) > min(MAX_SEQUENCE, cfg.n_precursors):
+                raise ConfigError(f"{c.name}: a precursor sequence has at most n_precursors "
+                                  f"({cfg.n_precursors}) letters")
+            if ("A" in seq) != (c.dt_ms > 0):
+                raise ConfigError(f"{c.name}: a sequence with a sheared precursor (A) needs dT > 0, "
+                                  f"one with none needs dT = 0")
+            if "A" in seq:                    # S next to A: the shift is at most 2 dT either way
+                if cfg.burst_gap_ms(2, 0, c.dt_ms) < cfg.min_gap_ms:
+                    raise ConfigError(f"{c.name}: a band's burst ends less than {cfg.min_gap_ms:g} ms "
+                                      f"before its next one; lower dT")
         for o in cfg.offsets_ms(c.arrangement, c.dt_ms):
             gap = cfg.noi_ms - o - cfg.burst_ms
             if gap < cfg.min_gap_ms:
@@ -309,6 +364,21 @@ def validate(cfg: Config) -> Config:
             raise ConfigError("easy trials need a comodulated condition at 0 ms")
         if cfg.n_tracks * cfg.trials_per_track // cfg.easy_trials <= cfg.n_tracks:
             raise ConfigError("too few main trials for that many easy trials")
+    if cfg.p0_last and not any(c.arrangement == NO_PRECURSORS for c in cfg.condition_list()):
+        raise ConfigError("p0_last needs no-precursor (none) conditions")
+    if cfg.p0_last and cfg.easy_trials:
+        raise ConfigError("p0_last is not combined with easy trials")
+    if cfg.short_last:
+        full = [cfg.precursors(c.arrangement) == cfg.n_precursors for c in cfg.condition_list()]
+        if cfg.p0_last:
+            raise ConfigError("short_last already puts P0 last: leave p0_last off")
+        if cfg.easy_trials:
+            raise ConfigError("short_last is not combined with easy trials")
+        if all(full) or not any(full):
+            raise ConfigError("short_last needs conditions with n_precursors and conditions with "
+                              "fewer precursors")
+        if full.index(False) != sum(full):
+            raise ConfigError("short_last: the conditions with fewer precursors must be listed last")
     if not cfg.min_db <= cfg.start_db <= cfg.max_db:
         raise ConfigError("start level outside the level range")
     if len(cfg.steps_db) != len(cfg.step_change_after) + 1:

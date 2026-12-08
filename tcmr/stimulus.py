@@ -25,7 +25,7 @@ from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from .config import ARRANGEMENTS, FLANK_SLOTS, PATTERNS, Condition, Config
+from .config import ARRANGEMENTS, FLANK_SLOTS, PATTERNS, Condition, Config, is_sequence
 
 
 def envelope(t: np.ndarray, dur: float, ramp: float) -> np.ndarray:
@@ -127,7 +127,11 @@ def build(cfg: Config, cond: Condition, level_db: Optional[float], seed: Sequenc
     balances them over a track); without it they are drawn here, three different ones. With
     `stems=True` the per-band signals (and the tone, last) are returned too, for checking.
 
-    P0 (arrangement `none`): no precursors, each interval is lead + the final burst."""
+    P0 (arrangement `none`): no precursors, each interval is lead + the final burst.
+
+    Precursor sequences (Exp 2, e.g. SSSSA): one precursor per letter, S in sync, A at the
+    interval's order (from `orders`, or drawn here as for frozen). SSSSS and AAAAA draw and render
+    exactly as sync and frozen with the same number of precursors."""
     seed = tuple(int(s) for s in seed)
     asked = signal_interval
     rng = np.random.default_rng(list(seed))
@@ -143,6 +147,7 @@ def build(cfg: Config, cond: Condition, level_db: Optional[float], seed: Sequenc
         tone_band, tone_hz = cfg.target_band, cfg.tone_hz
     nb_ = len(cfg.bands_hz)
     n_pre = cfg.precursors(cond.arrangement)     # n_precursors; 0 for P0, the final burst alone
+    seq = is_sequence(cond.arrangement)           # Exp 2: one letter per precursor
     if cond.arrangement in PATTERNS:              # drawn only for patterns: fixed arrangements
         pool = cfg.orders()                       # regenerate exactly as before
         if cond.arrangement == "frozen":
@@ -152,6 +157,18 @@ def build(cfg: Config, cond: Condition, level_db: Optional[float], seed: Sequenc
             slots = [[list(orders[iv])] * cfg.n_precursors for iv in range(n_intervals)]
         else:
             slots = [_reordered_interval(cfg, cond.dt_ms, rng, pool) for _ in range(n_intervals)]
+        off = cfg.offsets_ms(cond.arrangement, cond.dt_ms)
+    elif seq:                                     # S: every band at 0; A: the interval's order
+        zero = [0] * nb_
+        if "A" in cond.arrangement:               # drawn as for frozen, so AAAAA == frozen
+            if orders is None:
+                pool = cfg.orders()
+                pick = rng.permutation(len(pool))[:n_intervals]
+                orders = [pool[i] for i in pick]
+            slots = [[list(orders[iv]) if ch == "A" else list(zero) for ch in cond.arrangement]
+                     for iv in range(n_intervals)]
+        else:
+            slots = [[list(zero) for _ in cond.arrangement] for _ in range(n_intervals)]
         off = cfg.offsets_ms(cond.arrangement, cond.dt_ms)
     else:
         off = cfg.offsets_ms(cond.arrangement, cond.dt_ms)
@@ -172,7 +189,8 @@ def build(cfg: Config, cond: Condition, level_db: Optional[float], seed: Sequenc
     tr = Trial(phase, cond.name, cond.envelope, cond.arrangement, cond.dt_ms, level_db,
                signal_interval, n_intervals, seed, sr, n_samples, offsets_ms=list(off),
                tone_band=tone_band, tone_hz=tone_hz,
-               slots=[[list(r) for r in reps] for reps in slots] if cond.arrangement in PATTERNS else [])
+               slots=[[list(r) for r in reps] for reps in slots]
+               if cond.arrangement in PATTERNS or seq else [])
     stem = np.zeros((nb_ + 1, n_samples)) if stems else None
     phases = rng.uniform(0, 2 * math.pi, size=n_intervals)
     for iv in range(n_intervals):
@@ -185,7 +203,7 @@ def build(cfg: Config, cond: Condition, level_db: Optional[float], seed: Sequenc
                     continue
                 if j == n_pre:
                     on = target
-                elif cond.arrangement in PATTERNS:
+                elif cond.arrangement in PATTERNS or seq:
                     on = t0 + j * cfg.noi_ms / 1000 + slots[iv][j][b] * cond.dt_ms / 1000
                 else:
                     on = t0 + j * cfg.noi_ms / 1000 + off[b] / 1000
