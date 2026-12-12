@@ -14,7 +14,14 @@ session will draw it, and checked:
              different orders in a trial, the orders the session plan assigns, each of the 24
              equally often per track; reordered: a valid order in every repetition, tone band at 0;
              precursor sequences (Exp 2): every S precursor in sync, every A precursor of an
-             interval at that interval's one order, as for frozen
+             interval at that interval's one order, as for frozen; shift contexts (Exp 2, shiftK):
+             one pattern for every precursor of an interval, exactly K flankers moved, all one
+             way, the tone band at 0, one direction in a trial, different flankers in its
+             intervals when there are enough choices, the patterns the session plan assigns, each
+             pattern equally often per track
+  envelope   shift contexts, the noise moves with the gate (as in Exp 1): every burst of every
+             band is its burst in sync with the same seed, sample for sample, at its own onset
+             (moved ones dT earlier or later), and the tone is sync's
   noise      comodulated: every band's j-th burst is the same noise (identical baseband signal);
              random: independent; the noise is identical at the lowest and the highest tone level
   tone       only in the signal interval and only in the tone band's final burst, at the level
@@ -35,9 +42,9 @@ from typing import Dict, List, Optional
 import numpy as np
 
 from .config import (ARRANGEMENTS, FLANK_SLOTS, NO_PRECURSORS, PATTERNS, Condition, Config,
-                     is_sequence, sync_condition, uses_orders, validate)
+                     is_sequence, is_shift, sync_condition, uses_orders, validate)
 from .procedure import make_order, make_tracks
-from .stimulus import build, sha256
+from .stimulus import MAX_REDRAWS, build, sha256
 
 PRE_S = 0.05                     # silence before the first interval (stimulus.build)
 
@@ -82,7 +89,8 @@ def planned(cfg: Config, seed: int, attempts=(0, 1)) -> List[dict]:
 def schedule(cfg: Config, tr) -> Dict[int, List[int]]:
     """Burst start samples by band, derived from the definition and the trial's logged slots."""
     sr = cfg.sample_rate
-    fixed = tr.arrangement not in PATTERNS and not is_sequence(tr.arrangement)
+    fixed = tr.arrangement not in PATTERNS and not is_sequence(tr.arrangement) \
+        and not is_shift(tr.arrangement)
     if cfg.lead_ms is not None:
         lead = cfg.lead_ms / 1000
     else:
@@ -194,6 +202,24 @@ def check_trial(cfg: Config, item: dict, amplitude=None, tol_comod: float = 0.02
                 probs.append("two intervals of a trial share an order")
             if item["orders"] is not None and [list(x) for x in firsts] != [list(o) for o in item["orders"]]:
                 probs.append("orders differ from the session plan")
+    elif is_shift(tr.arrangement):
+        pool = cfg.order_pool(tr.arrangement)
+        n_pre = cfg.precursors(tr.arrangement)
+        if len(tr.slots) != tr.n_intervals or any(len(reps) != n_pre for reps in tr.slots):
+            probs.append("shift context: slots do not match the precursors")
+        else:
+            firsts = [tuple(reps[0]) for reps in tr.slots]
+            for iv, reps in enumerate(tr.slots):
+                if firsts[iv] not in pool:
+                    probs.append(f"interval {iv + 1}: invalid shift pattern {list(firsts[iv])}")
+                if any(tuple(r) != firsts[iv] for r in reps):
+                    probs.append(f"interval {iv + 1}: the moved flankers change between precursors")
+            if len({v for o in firsts for v in o if v}) > 1:
+                probs.append("the flankers move earlier in one interval and later in another")
+            if len(set(firsts)) != min(len(firsts), len(pool) // 2):
+                probs.append("two intervals of a trial move the same flankers")
+            if item["orders"] is not None and [list(x) for x in firsts] != [list(o) for o in item["orders"]]:
+                probs.append("patterns differ from the session plan")
     elif tr.slots:
         probs.append("a fixed arrangement logged pattern slots")
     # noise: comodulated bursts are the same noise in every band, random ones are not
@@ -215,6 +241,19 @@ def check_trial(cfg: Config, item: dict, amplitude=None, tol_comod: float = 0.02
             probs.append(f"comodulated bands differ by {worst:.3f} of the burst")
         if tr.envelope == "rand" and np.median(diffs) < 0.5:
             probs.append("random bands look comodulated")
+    # the envelope of a shift context: the noise moves with the gate (see the module docstring).
+    # Sync is rendered at a quarter of the amplitude (exact in binary), so it is never redrawn.
+    if is_shift(tr.arrangement) and tr.envelope in ("co", "rand"):
+        rtr, _, sync = build(cfg, Condition(tr.envelope, "sync", 0.0), lvl, tr.seed, phase=item["phase"],
+                             n_intervals=item["n"], signal_interval=item["signal"],
+                             amplitude=lambda f, db: 0.25 * amp(f, db), stems=True, _redraw=MAX_REDRAWS)
+        rsch = schedule(cfg, rtr)
+        close = lambda a, b: np.allclose(a, b, rtol=1e-9, atol=1e-12)
+        if not all(close(stem[b, s0:s0 + nb], 4 * sync[b, r0:r0 + nb])
+                   for b in sch for s0, r0 in zip(sch[b], rsch[b])):
+            probs.append("a burst differs from its burst in sync with the same seed")
+        if not close(stem[-1], 4 * sync[-1]):
+            probs.append("the tone differs from sync with the same seed")
     # the tone: only in the signal interval's tone-band final burst, at the level asked
     tone = stem[-1]
     if lvl is None or tr.signal_interval == 0:
@@ -288,7 +327,7 @@ def audit(cfg: Config, seed: int, amplitude=None, attempts=(0, 1), progress=None
         cnt = Counter(tuple(reps[at]) for it, r in main if it["track"] == t.id and it["attempt"] == 0
                       for reps in r["slots"])
         balance[t.cond.name] = sorted(set(cnt.values()))
-        if len(cnt) != len(cfg.orders()) or len(set(cnt.values())) != 1:
+        if len(cnt) != len(cfg.order_pool(t.cond.arrangement)) or len(set(cnt.values())) != 1:
             problems.append(f"{t.cond.name}: orders not balanced ({dict(Counter(cnt.values()))})")
     # the interleaved order of the tracks
     order = make_order(cfg, seed)

@@ -36,6 +36,17 @@ thresholds did not depend on precursor timing in Exp 1. Reported (dB, + = harder
 With one random reference per block, a CMR drop within a block equals the shear cost, so it is not
 reported twice.
 
+Shift contexts (Exp 2 alternative "how many flankers", preset tcmr_exp2k, 2026-12-08; see
+config.py): K of the four flankers moved together by dT, K = 0 being co_sync_0. The random
+reference at K is linear in K between the measured random conditions at the same dT (rand_sync_0
+counts as K = 0; the preset measures K = 0 and K = 4). Reported (dB, + = harder):
+
+    shear_cost_shiftK_{dT}     co with K flankers moved minus co_sync_0
+    cmr_drop_shiftK_{dT}       CMR at sync minus CMR with K moved
+    shift_cost_per_flanker_{dT}  the slope of the co threshold over K = 0..4 (least squares, with
+                               at least three of them measured): release lost per flanker moved
+    random_baseline_shift_shift4_{dT}  rand with all four moved minus rand_sync_0
+
 The top of the level range (2026-11-15). A track cannot go above max_db, so a listener whose
 threshold is near or above it is not measured like the others. Two things are reported:
 
@@ -62,7 +73,7 @@ import numpy as np
 
 from tsync.logbook import read_jsonl
 
-from .config import NO_PRECURSORS, Condition, Config, is_sequence, sync_condition
+from .config import NO_PRECURSORS, Condition, Config, is_sequence, shift_count, sync_condition
 from .procedure import CEILING_CALLS, Track, fit
 
 
@@ -124,6 +135,16 @@ def summarize(folder: Path) -> dict:
         own = f"rand_{c.arrangement}_{c.dt_ms:g}"
         return th[own] if own in th else th.get(f"rand_{'S' * len(c.arrangement)}_0")
 
+    def shift_rand(c):                            # shift contexts: linear in K at the same dT
+        pts = {0: th["rand_sync_0"]} if "rand_sync_0" in th else {}
+        for r in cfg.condition_list():
+            if r.envelope == "rand" and shift_count(r.arrangement) and r.dt_ms == c.dt_ms and r.name in th:
+                pts[shift_count(r.arrangement)] = th[r.name]
+        if not pts:
+            return None
+        ks = sorted(pts)
+        return float(np.interp(shift_count(c.arrangement), ks, [pts[k] for k in ks]))
+
     cmr, contrasts = {}, {}
     co_sync = g("co_sync_0")
     co0 = sync_condition(cfg, "co")
@@ -147,11 +168,23 @@ def summarize(folder: Path) -> dict:
             if "A" not in c.arrangement and n < cfg.n_precursors and g(f"co_{'S' * cfg.n_precursors}_0") is not None:
                 contrasts[f"co_vs_full_{key}_db"] = th[c.name] - th[f"co_{'S' * cfg.n_precursors}_0"]
             continue
+        if shift_count(c.arrangement):            # K flankers moved (Exp 2, how many)
+            r = shift_rand(c)
+            cmr[key] = None if r is None else r - th[c.name]
+            if co_sync is not None:
+                contrasts[f"shear_cost_{key}_db"] = th[c.name] - co_sync
+            continue
         arr = c.arrangement if c.arrangement == NO_PRECURSORS else "sync" if c.dt_ms == 0 else c.arrangement
         r = rand_at(arr, c.dt_ms)
         cmr[key] = None if r is None else r - th[c.name]
         if c.dt_ms > 0 and co_sync is not None:
             contrasts[f"shear_cost_{key}_db"] = th[c.name] - co_sync
+    for dt in sorted({c.dt_ms for c in cfg.condition_list() if shift_count(c.arrangement)}):
+        pts = [(0, co_sync)] if co_sync is not None else []
+        pts += [(shift_count(c.arrangement), th[c.name]) for c in cfg.condition_list()
+                if c.envelope == "co" and shift_count(c.arrangement) and c.dt_ms == dt and c.name in th]
+        if len(pts) >= 3:
+            contrasts[f"shift_cost_per_flanker_{dt:g}_db"] = float(np.polyfit(*zip(*pts), 1)[0])
     for c in cfg.condition_list():
         if c.envelope == "co" and c.arrangement == "zigzag" and c.name in th:
             a = g(f"co_ascending_{c.dt_ms:g}")
@@ -241,10 +274,15 @@ def summarize(folder: Path) -> dict:
         if r["status"] != "ok":
             rep[r["reason"]] = rep.get(r["reason"], 0) + 1
     alerts = {}
+    pauses = {"shown": 0, "after_answer": 0}    # pause screens; asked for during a trial (2026-12-09)
     ev_path = Path(folder) / "events.jsonl"
     for e in (read_jsonl(ev_path) if ev_path.exists() else []):
         if e.get("event") == "attention_alert":
             alerts[e.get("trigger")] = alerts.get(e.get("trigger"), 0) + 1
+        elif e.get("event") == "overlay" and e.get("why") == "pause":
+            pauses["shown"] += 1
+        elif e.get("event") == "pause_deferred":
+            pauses["after_answer"] += 1
     if alerts:
         flags.append("attention alerts: " + ", ".join(f"{k} {v}" for k, v in sorted(alerts.items())))
     easy = [r for r in rows if r["phase"] == "easy" and r["status"] == "ok"]
@@ -260,7 +298,7 @@ def summarize(folder: Path) -> dict:
            "main_trials": [len(main), planned], "max_db": cfg.max_db,
            "calls_above_max": calls, "at_ceiling": sorted(at_ceiling),
            "censored_at_max": {k: float(v) for k, v in censored.items()},
-           "repeated": rep, "attention_alerts": alerts,
+           "repeated": rep, "attention_alerts": alerts, "pauses": pauses,
            "easy_correct": [easy_right, len(easy)] if easy else None,
            "attention": meta.get("attention"), "volumes": vols, "flags": flags,
            "duration_min": rows[-1]["t_s"] / 60 if rows else None}
@@ -298,6 +336,11 @@ def describe(s: dict) -> str:
     lines.append(f"  practice {s['practice_correct']}; "
                  + (f"easy trials {easy[0]}/{easy[1]} right; " if easy else "")
                  + f"repeated {s['repeated'] or 'none'}; volumes {s['volumes']}")
+    pz = s.get("pauses") or {}
+    if pz.get("shown") or pz.get("after_answer"):
+        lines.append(f"  pauses {pz.get('shown', 0)}"
+                     + (f" ({pz['after_answer']} asked for during a trial, held until the answer)"
+                        if pz.get("after_answer") else ""))
     if s["duration_min"]:
         lines.append(f"  duration {s['duration_min']:.1f} min")
     lines += [f"  ! {x}" for x in s["flags"]]

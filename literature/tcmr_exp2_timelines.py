@@ -1,6 +1,9 @@
 """Timelines of the three Exp 2 options of 2026-12-03, drawn to scale from the stimulus parameters.
 
-A  Stretch: one precursor cycle. Is the limit a fixed lag or a fraction of the burst?
+A  Stretch: one precursor cycle. Does the grouping follow the overlap or the lag? Exp 1's 10-ms
+   step (50-ms bursts, measured) beside 100-ms bursts at the same 5 Hz with 10 and 20-ms steps.
+   The part of each flanker that overlaps the tone band's burst is dark. 100 ms at 10 ms has the
+   overlap of Exp 1's 5-ms step and the lags of its 10-ms step.
 B  Switch: whole intervals. Does the last precursor, the majority, or the change set the grouping?
 C  Gate or envelope: one cycle with the noise envelope drawn inside each burst. Must the onsets
    line up, or the fluctuations inside the bursts?
@@ -19,7 +22,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-OUT = Path(__file__).with_name("tcmr_exp2_options_2026-12-03.png")
+OUT = Path(__file__).with_name("tcmr_exp2_options_2026-12-08.png")
 W, H = 180.0, 246.0                     # figure size, mm
 BANDS = ["250", "500", "1000", "2000", "4000"]
 TONE = 2
@@ -52,6 +55,15 @@ def gate(t, dur, ramp=10.0):
 def burst(ax, onset, dur, y, color, h=0.75):
     t = np.linspace(onset, onset + dur, 400)
     ax.fill_between(t, y, y + h * gate(t - onset, dur), color=color, lw=0)
+
+
+def burst_split(ax, onset, dur, y, color, light, lo, hi, h=0.75):
+    """A burst drawn light, with its part between lo and hi (the tone band's burst) in color."""
+    t = np.linspace(onset, onset + dur, 800)
+    g = h * gate(t - onset, dur)
+    ax.fill_between(t, y, y + g, color=light, lw=0)
+    m = (t >= lo) & (t <= hi)
+    ax.fill_between(t[m], y, y + g[m], color=color, lw=0)
 
 
 def tone_mark(ax, onset, dur, y, h=0.75):
@@ -106,34 +118,66 @@ def main():
     ys = [b * 1.0 for b in range(5)]
 
     # ------------------------------------------------------------ A  Stretch
-    fig.text(4 / W, 1 - 6 / H, "A   Stretch: is the limit a fixed lag, or a fraction of the burst?",
+    fig.text(4 / W, 1 - 5.5 / H, "A   Stretch: does the grouping follow the overlap, or the lag?",
              fontsize=8.5, fontweight="bold", va="center")
-    fig.text(4 / W, 1 - 10.5 / H, "One precursor cycle of five, 4 Hz. Dotted lines: the tone band's "
-             "burst. Exp 1 (left) lost CMR here.", fontsize=6.5, va="center", color="#333333")
-    cases = [(50, 10, "Exp 1 geometry: 50-ms bursts, 10-ms step"),
-             (150, 10, "150-ms bursts, the same 10-ms step"),
-             (150, 30, "150-ms bursts, step scaled to 30 ms")]
-    preds = ["measured in Exp 1: CMR gone (0.4 dB)",
-             "fixed lag: lost   |   fraction: kept",
-             "fixed lag: lost   |   fraction: lost, as Exp 1"]
-    x0, wA, gap = 16, 50, 6
-    for i, (dur, step, title) in enumerate(cases):
-        ax = axes(fig, x0 + i * (wA + gap), 17, wA, 30)
+    fig.text(4 / W, 1 - 9.8 / H, "One precursor cycle of five at 5 Hz, as in Exp 1. Dotted lines: the "
+             "tone band's burst. Dark: the part of each flanker that overlaps it; light: the rest.",
+             fontsize=6.5, va="center", color="#333333")
+    # (burst ms, step ms, title, lines). A flanker k steps from the tone band overlaps it for
+    # 1 - k * step / burst of its burst; 100 ms at the 10-ms step has the overlap of Exp 1's 5-ms
+    # step and the lags of its 10-ms step.
+    cases = [(50, 10, "50 ms, 10-ms step", [("measured: CMR gone (+0.1 dB)", "meas")]),
+             (100, 10, "100 ms, 10-ms step",
+              [("Exp 1 kept CMR at this overlap (5-ms step)", "note"),
+               ("Exp 1 lost CMR at these lags (10-ms step)", "note"),
+               ("if overlap matters: kept", "kept"), ("if lag matters: lost", "lost")]),
+             (100, 20, "100 ms, 20-ms step",
+              [("Exp 1 lost CMR at this overlap (10-ms step)", "note"),
+               ("and at shorter lags", "note"),
+               ("if overlap matters: lost", "lost"), ("if lag matters: lost", "lost")])]
+    x0, wA, gap, top, hA = 14, 48, 6, 20.5, 27
+    LIGHT = "#bcd3ea"
+    for i, (dur, step, title, lines) in enumerate(cases):
+        ax = axes(fig, x0 + i * (wA + gap), top, wA, hA)
         for b in range(5):
-            burst(ax, ORDER[b] * step, dur, ys[b], TONE_C if b == TONE else FLANK_C)
+            if b == TONE:
+                burst(ax, 0, dur, ys[b], TONE_C)
+            else:
+                burst_split(ax, ORDER[b] * step, dur, ys[b], FLANK_C, LIGHT, 0, dur)
         for x in (0, dur):
             ax.axvline(x, color=TONE_C, lw=0.5, ls=(0, (1, 1.5)), zorder=0)
-        clean(ax, (-75, 225), (-0.2, 4.9), [0, 100, 200])
+        clean(ax, (-50, 150), (-0.2, 4.9), [0, 100])
         ax.set_xlabel("ms", fontsize=6, labelpad=1)
-        lag = np.mean([abs(s) * step for s in ORDER if s])
-        ov = np.mean([max(0.0, 1 - abs(s) * step / dur) for s in ORDER if s])
         ax.set_title(title, fontsize=6.8, pad=3)
-        ax.text(0.5, -0.36, f"mean lag {lag:.0f} ms   |   overlap {ov:.0%}", transform=ax.transAxes,
-                ha="center", fontsize=6.5)
-        ax.text(0.5, -0.50, preds[i], transform=ax.transAxes, ha="center", fontsize=6.5,
-                color=TONE_C, style="italic")
+        ax.text(0.5, -0.35, f"overlap {1 - step / dur:.0%}, {1 - 2 * step / dur:.0%}",
+                transform=ax.transAxes, ha="center", fontsize=6.8, fontweight="bold", color=TONE_C)
+        ax.text(0.5, -0.45, f"lags {step:g}, {2 * step:g} ms", transform=ax.transAxes, ha="center",
+                fontsize=6, color="#555555")
+        notes = preds = 0
+        for text, kind in lines:
+            if kind in ("note", "meas"):
+                y = -0.56 - 0.09 * notes
+                notes += 1
+            else:
+                y = -0.76 - 0.09 * preds
+                preds += 1
+            ax.text(0.5, y, text, transform=ax.transAxes, ha="center",
+                    fontsize=6.3 if kind != "note" else 5.9,
+                    color={"meas": TONE_C, "note": "#555555", "kept": TONE_C, "lost": "#555555"}[kind],
+                    style="normal" if kind == "note" else "italic",
+                    fontweight="bold" if kind in ("meas", "kept") else "normal")
         if i == 0:
             band_labels(ax, [y + 0.37 for y in ys])
+    for lo, hi, label, col in ((0, 1, "Exp 1, measured", "#555555"),
+                               (1, 3, "Exp 2, new (100-ms bursts; sync also run)", TONE_C)):
+        xl, xr = x0 + lo * (wA + gap), x0 + hi * (wA + gap) - gap
+        fig.text((xl + xr) / 2 / W, 1 - 14 / H, label, ha="center", va="center", fontsize=7,
+                 fontweight="bold", color=col)
+        fig.add_artist(plt.Line2D([xl / W, xr / W], [1 - 15.9 / H] * 2, transform=fig.transFigure,
+                                  color="#999999", lw=0.6))
+    xs = (x0 + (wA + gap) - gap / 2) / W
+    fig.add_artist(plt.Line2D([xs, xs], [1 - 17 / H, 1 - 71 / H], transform=fig.transFigure,
+                              color="#bbbbbb", lw=0.6, ls=(0, (2, 2))))
 
     # ------------------------------------------------------------ B  Switch
     yB = 74

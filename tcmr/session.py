@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 import os
 import time
 from dataclasses import asdict, dataclass, field
@@ -24,8 +25,8 @@ import numpy as np
 from tsync.logbook import now_iso, read_jsonl, write_json_atomic
 from tsync.text import QUESTIONNAIRE
 
-from .config import (ARRANGEMENTS, NO_PRECURSORS, PATTERNS, Condition, Config, sync_condition,
-                     uses_orders)
+from .config import (ARRANGEMENTS, NO_PRECURSORS, PATTERNS, Condition, Config, is_shift,
+                     sync_condition, uses_orders)
 from .procedure import Track, easy_positions, make_order, make_tracks, rest_points
 from .stimulus import build, order_code, sha256
 
@@ -163,7 +164,8 @@ T = {
                "Press 1, 2 or 3 (or ← ↓ →) for the sound with the beep. After each "
                "answer you will see whether it was right.\n\nThe beep gets quieter when you are "
                "right and louder when you are wrong, so many trials will be hard. When you are not "
-               "sure, guess. Press Space or P at any time to pause."),
+               "sure, guess. Press Space or P at any time to pause; during a trial, the pause "
+               "comes right after your answer."),
     "examples": ("Two examples", "Listen: the beep is easy to hear in these. The box with the "
                  "beep is marked after each example."),
     "practice": ("Practice", "Eight practice trials. Answer with 1, 2 or 3."),
@@ -189,6 +191,10 @@ T = {
                     "fewer pulses before the last one. The task is the same: which sound had the "
                     "beep? Press Space when you are ready."),            # short_last presets only
     "attention": ("Please stay focused", "Please give the listening task your full attention."),
+    # OURS (2026-12-09): a pause asked for once a sound has started comes after the answer
+    # (app.Runner._pause_request); the response prompt says so. (respond, rate)
+    "pause_after": ("Answer first (1, 2 or 3). The pause comes right after.",
+                    "Answer first (1 to 5). The pause comes right after."),
     "rate": ("Last part: how did the noise sound?",
              "You will hear single noise sequences, without a beep. After each one, tell us how it "
              "sounded:\n\n1 = one single sound that pulses together\n5 = separate layers that "
@@ -203,19 +209,57 @@ def order_plan(cfg: Config, seed: int, n_intervals: int = 3) -> Dict[int, List[l
     """The orders of every frozen track's trials, fixed by the session seed: per track, each of the
     24 orders once in every 8 trials (24 = 8 trials x 3 intervals), so the three intervals of a
     trial always get three different orders. A trial played again after a pause keeps its orders.
-    A precursor sequence with a sheared precursor (A) gets a plan the same way (Exp 2)."""
+    A precursor sequence with a sheared precursor (A) gets a plan the same way (Exp 2), and so
+    does a shift context (see shift_plan)."""
     pool = cfg.orders()
     plan: Dict[int, List[list]] = {}
     for t in make_tracks(cfg):
         if not uses_orders(t.cond.arrangement):
             continue
         rng = np.random.default_rng([int(seed), 43, t.id])
+        if is_shift(t.cond.arrangement):
+            plan[t.id] = shift_plan(cfg, t.cond.arrangement, rng, n_intervals)
+            continue
         seq: List = []
         while len(seq) < cfg.trials_per_track * n_intervals:
             seq += [pool[i] for i in rng.permutation(len(pool))]
         plan[t.id] = [[list(o) for o in seq[k * n_intervals:(k + 1) * n_intervals]]
                       for k in range(cfg.trials_per_track)]
     return plan
+
+
+def shift_plan(cfg: Config, arrangement: str, rng: np.random.Generator,
+               n_intervals: int = 3) -> List[list]:
+    """The patterns of one shift track's trials (shift1 .. shift4): half the trials move the K
+    flankers earlier, half later (one direction per trial), in random order; within a direction
+    every choice of K flankers equally often, and different in the intervals of a trial whenever
+    there are at least as many choices as intervals (K = 1, 3: four choices; K = 2: six; K = 4:
+    one, so every interval the same). With 32 trials: 12, 8, 12 and 48 intervals per choice and
+    direction. Choices are dealt in blocks of whole shuffles, a block drawn again until no trial
+    repeats a choice."""
+    n = cfg.trials_per_track
+    dirs = rng.permutation([-1] * (n // 2) + [1] * (n - n // 2))
+    per_dir: Dict[int, List[list]] = {}
+    for d in (-1, 1):
+        pool = [o for o in cfg.order_pool(arrangement) if d in o]
+        m = len(pool)
+        block = m * n_intervals // math.gcd(m, n_intervals)       # whole shuffles, whole trials
+        trials: List[list] = []
+        need = int(np.sum(dirs == d))
+        while len(trials) < need:
+            while True:
+                seq = [pool[i] for p in range(block // m) for i in rng.permutation(m)]
+                chunk = [seq[k:k + n_intervals] for k in range(0, block, n_intervals)]
+                if m < n_intervals or all(len(set(c)) == n_intervals for c in chunk):
+                    break
+            trials += [[list(o) for o in c] for c in chunk]
+        per_dir[d] = trials[:need]
+    used = {-1: 0, 1: 0}
+    out = []
+    for d in dirs:
+        out.append(per_dir[int(d)][used[int(d)]])
+        used[int(d)] += 1
+    return out
 
 
 PRACTICE_ROUND = 100      # practice trial index = round x 100 + trial (round 0, then re-runs 1, 2, ...)

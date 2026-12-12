@@ -25,7 +25,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .config import NO_PRECURSORS, PATTERNS, Condition, Config, is_sequence, validate
+from .config import (NO_PRECURSORS, PATTERNS, Condition, Config, is_sequence, is_shift, shift_count,
+                     validate)
 from .stimulus import band_envelopes, build
 
 PRESET = Path(__file__).resolve().parent / "configs" / "tcmr_main.json"
@@ -82,10 +83,13 @@ DEFAULT_SIM = {"co_sync_0": 52.0, "rand_sync_0": 60.0, "co_ascending_10": 54.0,
 
 def sim_thresholds(cfg) -> dict:
     """A plausible listener for any design: 8 dB of release at sync, shrinking with the shear.
-    For a precursor sequence (Exp 2), release is lost in proportion to the sheared precursors."""
+    For a precursor sequence (Exp 2), release is lost in proportion to the sheared precursors; for a
+    shift context, in proportion to the flankers moved."""
     out = dict(DEFAULT_SIM)
     for c in cfg.condition_list():
-        if is_sequence(c.arrangement) and c.name not in out:
+        if is_shift(c.arrangement) and c.name not in out:
+            out[c.name] = 60.0 if c.envelope == "rand" else 52.0 + 2.0 * shift_count(c.arrangement)
+        elif is_sequence(c.arrangement) and c.name not in out:
             share = c.arrangement.count("A") / len(c.arrangement)
             out[c.name] = 60.0 if c.envelope == "rand" else 52.0 + 8.0 * share
         elif c.name not in out:
@@ -157,6 +161,13 @@ def cmd_design(a):
             print(f"  {c.name:<20} x{c.tracks}  {len(c.arrangement)} precursor(s) "
                   f"{' '.join(c.arrangement)} (S in sync; {sheared}gap before the final burst "
                   f"{final_gap:g} ms, smallest gap {closest:g} ms)")
+        elif is_shift(c.arrangement):
+            k = shift_count(c.arrangement)
+            print(f"  {c.name:<20} x{c.tracks}  {k} of the 4 flankers moved "
+                  f"{'together ' if k > 1 else ''}by {c.dt_ms:g} ms, earlier or later (one "
+                  f"direction per trial), in every precursor, the noise moved with the gate as in "
+                  f"Exp 1; the tone band and the final burst in place; smallest gap before the "
+                  f"final burst {gap:g} ms")
         elif c.arrangement in PATTERNS:
             print(f"  {c.name:<20} x{c.tracks}  offsets {sorted(off)} ms ({how[c.arrangement]}); "
                   f"smallest gap before the final burst {gap:g} ms")
@@ -355,7 +366,8 @@ def cmd_demo(a):
     out.mkdir(parents=True, exist_ok=True)
     items = [("co", "sync", 0), ("rand", "sync", 0), ("co", "ascending", 10),
              ("co", "ascending", 20), ("co", "zigzag", 20)]
-    if any(c.arrangement in PATTERNS or is_sequence(c.arrangement) for c in cfg.condition_list()):
+    if any(c.arrangement in PATTERNS or is_sequence(c.arrangement) or is_shift(c.arrangement)
+           for c in cfg.condition_list()):
         items = [(c.envelope, c.arrangement, c.dt_ms) for c in cfg.condition_list()]
     for e, arr, dt in items:
         c = Condition(e, arr, float(dt))

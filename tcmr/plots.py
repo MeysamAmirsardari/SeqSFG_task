@@ -13,7 +13,7 @@ from scipy import stats  # noqa: E402
 
 from tsync.logbook import read_jsonl  # noqa: E402
 
-from .config import NO_PRECURSORS, Config, Condition, is_sequence  # noqa: E402
+from .config import NO_PRECURSORS, Config, Condition, is_sequence, is_shift, shift_count  # noqa: E402
 from .procedure import GUESS, Track  # noqa: E402
 
 SEQ_COL = {"SSSSS": "#1b4f9c", "AAAAA": "#b5532a", "SSSSA": "#e3963e", "AAAAS": "#4f8fd1",
@@ -40,6 +40,8 @@ def _style(cfg):
     step), orange for zigzag, greys for random envelopes, near-black and grey for no precursors (P0)."""
     if any(is_sequence(c.arrangement) for c in cfg.condition_list()):
         return _seq_style(cfg)
+    if any(is_shift(c.arrangement) for c in cfg.condition_list()):
+        return _shift_style(cfg)
     col, lab, order = {}, {}, []
     conds = cfg.condition_list()
     asc = sorted({c.dt_ms for c in conds if c.envelope == "co" and c.arrangement in ("ascending", "frozen")})
@@ -64,6 +66,23 @@ def _style(cfg):
         else:
             i = asc.index(c.dt_ms)
             col[c.name] = matplotlib.colors.to_hex(cmap(0.25 + 0.6 * i / max(1, len(asc) - 1)))
+        order.append(c.name)
+    return col, lab, order
+
+
+def _shift_style(cfg):
+    """Shift contexts (Exp 2, how many): comodulated from dark blue (sync, none moved) to light
+    (all four moved); greys for the random references. In the order of the preset, co first."""
+    col, lab, order = {}, {}, []
+    conds = cfg.condition_list()
+    cmap = matplotlib.colormaps["Blues"]
+    for c in sorted(conds, key=lambda c: (c.envelope != "co", conds.index(c))):
+        k = shift_count(c.arrangement)
+        lab[c.name] = f"{c.envelope} " + (f"{k} moved {c.dt_ms:g}" if k else c.arrangement)
+        if c.envelope == "rand":
+            col[c.name] = "#9aa4b2" if not k else "#c9ced6"
+        else:
+            col[c.name] = matplotlib.colors.to_hex(cmap(0.95 - 0.15 * k))
         order.append(c.name)
     return col, lab, order
 
@@ -164,7 +183,22 @@ def session_figure(folder: Path, summ: dict, out: Path = None) -> Path:
         ax.axhline(0, color="k", lw=0.8)
         ax.set_ylabel("CMR (dB) = random - comodulated", fontsize=8)
         ax.set_title("Masking release by precursor sequence (S sync, A sheared)", fontsize=9)
-    pts = [] if seqs else sorted((float(k.split("_")[1]), v) for k, v in cmr.items()
+    shifts = [c for c in cfg.condition_list() if c.envelope == "co" and is_shift(c.arrangement)]
+    if shifts:                               # shift contexts: release against the flankers moved
+        for dt in sorted({c.dt_ms for c in shifts}):
+            pts = [(0, cmr.get("sync_0"))] + [(shift_count(c.arrangement), cmr.get(f"{c.arrangement}_{dt:g}"))
+                                              for c in shifts if c.dt_ms == dt]
+            pts = sorted((k, v) for k, v in pts if v is not None)
+            if pts:
+                ax.plot(*zip(*pts), "o-", color="#2f6f9f", lw=2, label=f"moved by {dt:g} ms")
+        ax.set_xticks(range(5))
+        ax.axhline(0, color="k", lw=0.8)
+        ax.axhspan(4, 7, color="0.85", alpha=0.6, zorder=0)
+        ax.set_xlabel("flankers moved together (of 4); 0 = sync", fontsize=8)
+        ax.set_ylabel("CMR (dB) = random - comodulated", fontsize=8)
+        ax.set_title("Masking release vs flankers moved (grey: typical at sync)", fontsize=9)
+        ax.legend(fontsize=7, frameon=False)
+    pts = [] if seqs or shifts else sorted((float(k.split("_")[1]), v) for k, v in cmr.items()
                  if v is not None and k.split("_")[0] in ("ascending", "sync", "frozen"))
     if pts:
         ax.plot([x for x, _ in pts], [y for _, y in pts], "o-", color="#2f6f9f", lw=2,
@@ -177,7 +211,7 @@ def session_figure(folder: Path, summ: dict, out: Path = None) -> Path:
     p0 = cmr.get(f"{NO_PRECURSORS}_0")
     if p0 is not None:                       # no precursors: the final burst alone
         ax.axhline(p0, color="#222222", ls="--", lw=1.4, label=f"no precursors (P0) {p0:+.1f}")
-    if not seqs:
+    if not seqs and not shifts:
         ax.axhline(0, color="k", lw=0.8)
         ax.axhspan(4, 7, color="0.85", alpha=0.6, zorder=0)
         ax.set_xlabel("step per row dT (ms); largest shift = 2 dT", fontsize=8)

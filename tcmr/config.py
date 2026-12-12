@@ -64,13 +64,25 @@ an A needs dT > 0, one without needs dT = 0, so each sound has one name (co_SSSS
 
 With `short_last`, the tracks with fewer precursors than n_precursors (a short sequence, or P0)
 run as their own block after all other tracks, as P0 does with `p0_last` (exp1f).
+
+Shift contexts (Exp 2 alternative "how many flankers", 2026-12-08). The arrangement `shiftK`
+(K = 1..4) moves K of the four flankers together by dT, all earlier (-1) or all later (+1), in
+every precursor of an interval; the tone band and the final burst never move. Which K flankers
+move, and in which direction, is one pattern per interval from the session plan: every pattern
+equally often over a track (8, 12, 8 and 2 patterns for K = 1..4), and with 3 or more patterns no
+trial uses one twice. The noise moves with the gate, as in Exp 1: a comodulated burst is the
+same noise in every band, so a moved flanker carries the tone band's envelope dT late (or early),
+and the flankers moved together stay in step with each other. (Christiansen & Oxenham 2014 cut
+their bursts from one noise that stayed aligned in time, so only their gates moved.) With K = 0
+the context is Exp 1's sync (co_sync_0, the same sounds); K = 4 is Christiansen & Oxenham's
+asynchrony, mirrored (they delayed the tone band).
 """
 from __future__ import annotations
 
 import hashlib
 import json
 from dataclasses import asdict, dataclass, fields, replace
-from itertools import permutations
+from itertools import combinations, permutations
 from typing import Dict, List, Optional, Tuple
 
 ARRANGEMENTS: Dict[str, Tuple[int, ...]] = {
@@ -84,6 +96,7 @@ PATTERNS = ("frozen", "reordered")        # drawn per interval (frozen) or per r
 FLANK_SLOTS = (-2, -1, 1, 2)
 SEQ_LETTERS = frozenset("SA")             # precursor sequences (Exp 2): S in sync, A sheared
 MAX_SEQUENCE = 8
+SHIFT_PREFIX = "shift"                    # shift contexts (Exp 2, how many): shift1 .. shift4
 NEW_DEFAULTS = {"lead_ms": None,           # fields added after sessions were recorded: left out of
                 "practice_min_correct": 0,  # the hash at these values, so old hashes stay the same
                 "example_db": 80.0,
@@ -101,9 +114,25 @@ def is_sequence(arrangement) -> bool:
     return isinstance(arrangement, str) and arrangement != "" and set(arrangement) <= SEQ_LETTERS
 
 
+def shift_count(arrangement) -> int:
+    """Flankers moved together in a shift context (shift1 .. shift4); 0 for anything else."""
+    if isinstance(arrangement, str) and arrangement.startswith(SHIFT_PREFIX):
+        k = arrangement[len(SHIFT_PREFIX):]
+        if k.isdigit() and not k.startswith("0"):
+            return int(k)
+    return 0
+
+
+def is_shift(arrangement) -> bool:
+    """A shift context (Exp 2, how many): K flankers moved together, the tone band in place."""
+    return shift_count(arrangement) > 0
+
+
 def uses_orders(arrangement) -> bool:
-    """Each interval takes one shuffled order from the session plan: frozen, or a sequence with an A."""
-    return arrangement == "frozen" or (is_sequence(arrangement) and "A" in arrangement)
+    """Each interval takes one pattern from the session plan: a shuffled order (frozen, or a
+    sequence with an A) or the flankers moved in a shift context."""
+    return arrangement == "frozen" or (is_sequence(arrangement) and "A" in arrangement) \
+        or is_shift(arrangement)
 
 
 class ConfigError(ValueError):
@@ -212,7 +241,10 @@ class Config:
 
     def offsets_ms(self, arrangement: str, dt_ms: float) -> List[float]:
         """Offsets by band for a fixed arrangement. A pattern has no fixed assignment: this is its
-        staircase before the bands are shuffled (the set of offsets every interval uses)."""
+        staircase before the bands are shuffled (the set of offsets every interval uses). A shift
+        context: the offsets a band can take (earlier, in place, later)."""
+        if is_shift(arrangement):
+            return [-dt_ms, 0.0, dt_ms]
         if arrangement in PATTERNS or (is_sequence(arrangement) and "A" in arrangement):
             return [s * dt_ms for s in ARRANGEMENTS["ascending"]]
         if is_sequence(arrangement):                  # S only: every precursor in sync
@@ -228,6 +260,23 @@ class Config:
             for b, sl in zip(flank, perm):
                 o[b] = sl
             out.append(tuple(o))
+        return out
+
+    def order_pool(self, arrangement: str) -> List[Tuple[int, ...]]:
+        """The patterns the session plan deals out, one per interval: the 24 orders (frozen, a
+        sequence with an A) or, for a shift context, every choice of K flankers moved together,
+        all earlier (-1) or all later (+1), the tone band at 0: 8, 12, 8 and 2 for K = 1..4."""
+        k = shift_count(arrangement)
+        if not k:
+            return self.orders()
+        flank = [b for b in range(len(self.bands_hz)) if b != self.target_band]
+        out = []
+        for d in (-1, 1):
+            for moved in combinations(flank, k):
+                o = [0] * len(self.bands_hz)
+                for b in moved:
+                    o[b] = d
+                out.append(tuple(o))
         return out
 
     def precursors(self, arrangement: str) -> int:
@@ -292,8 +341,15 @@ def validate(cfg: Config) -> Config:
     patterned += [Condition("co", a, float(d)) for a, d in cfg.ratings if a in PATTERNS]
     for c in cfg.condition_list():
         if c.arrangement not in ARRANGEMENTS and c.arrangement not in PATTERNS \
-                and not is_sequence(c.arrangement):
+                and not is_sequence(c.arrangement) and not is_shift(c.arrangement):
             raise ConfigError(f"unknown arrangement {c.arrangement}")
+        if is_shift(c.arrangement):
+            if c.envelope not in ("co", "rand"):
+                raise ConfigError(f"{c.name}: a shift context needs a co or rand envelope")
+            if c.dt_ms <= 0:
+                raise ConfigError(f"{c.name}: a shift context needs a shift (dT > 0)")
+            if shift_count(c.arrangement) > len(cfg.bands_hz) - 1:
+                raise ConfigError(f"{c.name}: more flankers shifted than there are flankers")
         if c.envelope not in ("co", "rand", "ref"):
             raise ConfigError("envelope must be co, rand or ref (the tone's band alone)")
         if c.arrangement == NO_PRECURSORS and (c.dt_ms != 0 or c.envelope not in ("co", "rand")):
@@ -340,7 +396,7 @@ def validate(cfg: Config) -> Config:
                 if not all(any(x == a for x, _ in ok) for a in FLANK_SLOTS):
                     raise ConfigError(f"{c.name}: some slot has no allowed next slot")
     if cfg.lead_ms is not None:
-        need = max([2 * c.dt_ms for c in cfg.condition_list()] +
+        need = max([(1 if is_shift(c.arrangement) else 2) * c.dt_ms for c in cfg.condition_list()] +
                    [2 * float(d) for a, d in cfg.ratings if a != "sync"] + [0.0])
         if cfg.lead_ms < need:
             raise ConfigError(f"lead_ms = {cfg.lead_ms:g} ms is shorter than the earliest band's "

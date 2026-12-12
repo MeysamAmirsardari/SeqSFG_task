@@ -2,7 +2,8 @@
 
 Read aloud to every listener, in these words, after the hearing screen and before starting
 `python -m tcmr run`. It matches the preset: three intervals, 1/2/3 to answer, feedback after
-each answer, two examples, ten training trials and eight practice trials (preset `tcmr_exp1c`), P or Space to pause.
+each answer, two examples, ten training trials and eight practice trials (preset `tcmr_exp1c`), P or Space to pause
+(from 2026-12-09: during a trial the pause comes right after the answer; see README, "Pauses wait for the answer").
 
 ---
 
@@ -14,6 +15,6 @@ The task adjusts the beep level based on your responses, so it may feel easier a
 
 We’ll start with two examples and ten training trials so you can get familiar with the sounds and the controls. Then there are eight practice trials before the main part.
 
-You can press P or space to pause. If the sounds or headphones feel uncomfortable, stop and let me know. You can ask for a break or end the session at any time.
+You can press P or space to pause whenever you need a break. If you press it during a trial, answer that trial first; the pause comes right after. If the sounds or headphones feel uncomfortable, stop and let me know. You can ask for a break or end the session at any time.
 
 Before we start, could you tell me in your own words what you’ll be listening for and how you’ll respond?

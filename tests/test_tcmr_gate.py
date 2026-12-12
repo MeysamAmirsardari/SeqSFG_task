@@ -565,3 +565,109 @@ def test_run_records_the_attention_settings(tmp_path, monkeypatch):
         meta = json.loads((tmp_path / "data" / code / "tcmr_session_01" / "session.json").read_text())
         assert meta["attention"]["on"] is on and meta["attention"]["no_answer_s"] == 5.0
         assert meta["attention"]["window"] == 20 and meta["attention"]["max_right"] == 6
+
+
+# ------------------------------------------- a pause once a sound has started (2026-12-09, S130)
+def test_a_pause_once_a_sound_has_started_waits_for_the_answer(tmp_path):
+    """P or Space before the first sound stops the trial at once (nothing was heard; the trial is
+    drawn anew). Once a sound has started, during the sounds or in the answer window, the pause
+    comes right after the answer, so a heard trial cannot be thrown away and replaced."""
+    pytest.importorskip("PySide6")
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtCore, QtGui, QtWidgets
+    from PySide6.QtCore import Qt
+    from tcmr.app import Runner, Window
+    from tcmr.session import T
+    from tsync.selftest import SilentEngine
+
+    # ready_ms 400: a wide window between scheduling a trial and its first sound, for the robot
+    cfg = validate(Config().replace(trials_per_track=1, n_precursors=1, practice_levels_db=(80.0,),
+                                    practice_min_correct=1, ratings=(), rating_reps=0, ready_ms=400,
+                                    feedback_ms=30, blank_ms=30, isi_ms=100.0, break_every_rounds=1))
+    w = Writer(tmp_path / "s", {"config": cfg.to_dict(), "code": "BOT"})
+    exp = Experiment(cfg, w, 11)
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    win = Window()
+    win.resize(1000, 700)
+    win.show()
+    done = {}
+    r = Runner(win, exp, SilentEngine(cfg.sample_rate), None, lambda why: done.update(why=why),
+               read_volume=lambda: {"output_volume": 50, "muted": False, "readable": True})
+    keys = {"space": Qt.Key.Key_Space, "escape": Qt.Key.Key_Escape, "p": Qt.Key.Key_P,
+            "1": Qt.Key.Key_1, "2": Qt.Key.Key_2, "3": Qt.Key.Key_3}
+
+    def press(k):
+        QtWidgets.QApplication.sendEvent(win, QtGui.QKeyEvent(
+            QtCore.QEvent.Type.KeyPress, keys[k], Qt.KeyboardModifier.NoModifier,
+            k if len(k) == 1 else ""))
+
+    # in this order, each on the first main trial where its moment comes up (robust to a slow
+    # machine): P during the sounds; Space in the answer window; P before the first sound
+    steps = ["during", "answer window", "before"]
+    st = {"plan": [], "answered": [], "prompts": [], "overlays": []}   # trials kept, not id()s
+
+    def bot():
+        s = r.state
+        if s == "form":
+            for f in win.form.fields:
+                wd = win.form.widgets[f["name"]]
+                if f["type"] == "int":
+                    wd.setValue(int(f.get("min", 0)) + 4)
+                elif f["type"] == "choice":
+                    wd.setCurrentIndex(1)
+            win.form.try_submit()
+            return
+        if s == "overlay":
+            ov = r.view.get("overlay")
+            if ov and (not st["overlays"] or st["overlays"][-1][0] is not ov):
+                st["overlays"].append((ov, r.res.response is not None))
+            press("space")
+            return
+        if s == "screen":
+            press(r.action.keys[0] if r.action.keys[0] in keys else "space")
+            return
+        if s not in ("playing", "respond") or not hasattr(r, "play"):
+            return
+        p = r.play
+        nxt = steps[len(st["plan"])] if len(st["plan"]) < len(steps) else None
+        mine = p.trial.phase == "main" and not any(q is p for q, _ in st["plan"])
+        if s == "playing" and mine and nxt in ("during", "before"):
+            now, onset = time.perf_counter(), r.t_buf + p.trial.interval_on_s[0]
+            if (nxt == "during" and now >= onset + 0.02) or (nxt == "before" and now < onset - 0.1):
+                st["plan"].append((p, nxt))
+                press("p")
+        elif s == "respond" and not any(q is p for q in st["answered"]):
+            if mine and nxt == "answer window":
+                st["plan"].append((p, nxt))
+                press("space")
+                st["prompts"].append(r.view.get("prompt"))
+                return
+            st["answered"].append(p)                 # a freed trial's id() can come back
+            press(str(p.trial.signal_interval))
+
+    t = QtCore.QTimer()
+    t.timeout.connect(bot)
+    t.start(10)
+    QtCore.QTimer.singleShot(10, r.start)
+    t_end = time.time() + 180
+    while "why" not in done and time.time() < t_end:
+        app.processEvents(QtCore.QEventLoop.ProcessEventsFlag.AllEvents, 20)
+        time.sleep(0.002)
+    t.stop()
+    assert done.get("why") == "complete"
+    assert [what for _, what in st["plan"]] == steps
+    rows = [x["row"] for x in read_jsonl(tmp_path / "s" / "trials.jsonl")]
+    main = [x for x in rows if x["phase"] == "main"]
+    # only the pause before the first sound stopped a trial; the two others were answered
+    assert [x["reason"] for x in main if x["status"] != "ok"] == ["pause"]
+    assert sum(1 for x in main if x["status"] == "ok") == cfg.n_tracks * cfg.trials_per_track
+    ev = read_jsonl(tmp_path / "s" / "events.jsonl")
+    assert [e["state"] for e in ev if e.get("event") == "pause_deferred"] == ["playing", "respond"]
+    assert sum(1 for e in ev if e.get("event") == "overlay" and e.get("why") == "pause") == 3
+    # the two held pauses came after the answer; the prompt said so
+    paused = [a for (title, _, _), a in st["overlays"] if title == "Paused"]
+    assert paused == [True, True, False]
+    assert st["prompts"] == [T["pause_after"][0]]
+    s = summarize(tmp_path / "s")
+    assert s["pauses"] == {"shown": 3, "after_answer": 2}
+    assert s["repeated"] == {"pause": 1}

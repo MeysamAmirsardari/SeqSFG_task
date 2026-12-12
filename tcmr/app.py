@@ -2,7 +2,9 @@
 
 Reuses tsync's audio engine (one stream, sample-scheduled onsets, DAC stamps), its questionnaire
 form and its colours. Keys: 1/2/3 or left/down/right arrows to answer, 1-5 for ratings, P or Space to pause
-(the trial is played again later), Esc for the experimenter menu (Q saves and quits). Before every
+(before the first sound of a trial: at once, and the trial is drawn anew; once a sound has started:
+right after the answer, see Runner._pause_request), Esc for the experimenter menu (Q saves and
+quits; it still stops a trial at once, and the trial is drawn anew). Before every
 trial the system volume is read in a worker thread; if it differs from the session's starting
 value, or the output is muted or stalled, the trial is not played and the experimenter is called.
 """
@@ -164,6 +166,7 @@ class Runner(QtCore.QObject):
         self.vis = float(visual_offset_s)        # extra output delay (Bluetooth) for the boxes
         self.set_volume = set_volume             # if given, drift is corrected, not alarmed
         self.gen = exp.script()
+        self.pause_pending = False               # a pause asked for during a trial: after the answer
         self.started = self.closing = False
         self.state, self.action, self.timers = "idle", None, []
         self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
@@ -231,6 +234,7 @@ class Runner(QtCore.QObject):
     # -- trials ------------------------------------------------------------------------------
     def _play(self, play: Play):
         self.play, self.pb, self.res, self.keys = play, None, Result(), []
+        self.pause_pending = False
         self.state, self.t_ready = "prepare", time.perf_counter()
         n = play.trial.n_intervals
         hints = ["←  or  1", "↓  or  2", "→  or  3"] if play.mode == "respond" else []
@@ -308,11 +312,13 @@ class Runner(QtCore.QObject):
             self.state = "rate"
             self.t_open = time.perf_counter()
             self._paint(boxes=["idle"] * 5, hints=["one sound", "", "", "", "separate"],
-                        prompt="How did it sound?  Press 1 to 5", style="text")
+                        prompt=T["pause_after"][1] if self.pause_pending else
+                        "How did it sound?  Press 1 to 5", style="text")
         else:
             self.state = "respond"
             self.t_open = time.perf_counter()
-            self._paint(prompt="Which sound had the beep?", style="text")
+            self._paint(prompt=T["pause_after"][0] if self.pause_pending else
+                        "Which sound had the beep?", style="text")
             if self.no_answer_s and getattr(self.play.trial, "phase", "") in ("main", "easy"):
                 self._at(self.t_open + self.no_answer_s, self._no_answer)
 
@@ -358,10 +364,38 @@ class Runner(QtCore.QObject):
         self.res.keys = self.keys
         if reason:
             self.res.status, self.res.reason = "aborted", reason
+        if self.pause_pending:                   # the pause asked for during the trial comes now,
+            self.pause_pending = False           # with the trial already answered
+            self._overlay("pause", then=("advance", self.res))
+            return
         self._advance(self.res)
+
+    def _pause_request(self, st: str, t: float):
+        """P or Space during a trial (OURS, 2026-12-09, after S130). Before the first sound starts
+        nothing was heard: the trial stops at once and is drawn anew, as before. Once a sound has
+        started, the pause waits for the answer and comes right after it, so a pause cannot throw
+        away a trial that was heard. (S130 paused 49 times, about half of them after the last sound
+        and the rest during the later sounds; each paused trial was replaced by a new one at the same
+        level, so the hard trials could be skipped.) Examples (listen mode) still stop at once.
+        Esc (the experimenter) and the 5-s no-answer alert still stop a trial at once."""
+        mode = self.play.mode if isinstance(self.action, Play) else ""
+        if mode in ("respond", "rate") and st in ("playing", "respond", "rate", "feedback", "blank"):
+            heard = st != "playing" or t >= self.t_buf + self.play.trial.interval_on_s[0]
+            if heard:
+                if not self.pause_pending:
+                    self.pause_pending = True
+                    self.exp.w.event("pause_deferred", state=st,
+                                     phase=getattr(self.play.trial, "phase", ""))
+                    if st in ("playing", "respond", "rate"):
+                        self._paint(prompt=T["pause_after"][1 if mode == "rate" else 0], style="text")
+                return
+        if st in ("feedback", "blank"):          # listen mode never gets here; nothing to stop
+            return
+        self._interrupt("pause")
 
     def _interrupt(self, why):
         if self.state in ("prepare", "blocked", "playing", "respond", "rate", "tail"):
+            self.pause_pending = False           # this overlay is the pause, or replaces it
             self._cancel()
             if self.pb is not None:
                 self.eng.abort(self.pb)
@@ -422,10 +456,10 @@ class Runner(QtCore.QObject):
                 self._interrupt("operator")
             return
         if k == "p" and st != "form":
-            self._interrupt("pause")
+            self._pause_request(st, t)
             return
-        if k == "space" and st in ("prepare", "playing", "respond", "rate", "tail"):
-            self._interrupt("pause")             # Space pauses during a trial too
+        if k == "space" and st in ("prepare", "playing", "respond", "rate", "tail", "feedback", "blank"):
+            self._pause_request(st, t)           # Space pauses during a trial too
             return
         if st == "blocked" and k == "space":
             self._paint(overlay=None)

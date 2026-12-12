@@ -25,7 +25,7 @@ from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from .config import ARRANGEMENTS, FLANK_SLOTS, PATTERNS, Condition, Config, is_sequence
+from .config import ARRANGEMENTS, FLANK_SLOTS, PATTERNS, Condition, Config, is_sequence, is_shift
 
 
 def envelope(t: np.ndarray, dur: float, ramp: float) -> np.ndarray:
@@ -102,6 +102,20 @@ def order_code(slots: Sequence[Sequence[Sequence[int]]]) -> str:
     return "|".join(out)
 
 
+SHIFT_TAG = 44           # shift contexts drawn in build (no session plan) use their own stream
+
+
+def shift_orders(cfg: Config, arrangement: str, n_intervals: int,
+                 rng: np.random.Generator) -> List[Tuple[int, ...]]:
+    """One trial's patterns for a shift context: one direction for the whole trial (all earlier,
+    -1, or all later, +1), and a different choice of the K flankers in every interval when there
+    are enough choices (K = 4 has one: every interval the same)."""
+    d = -1 if rng.integers(2) == 0 else 1
+    pool = [o for o in cfg.order_pool(arrangement) if d in o]
+    pick = rng.permutation(len(pool))
+    return [pool[pick[i % len(pool)]] for i in range(n_intervals)]
+
+
 def _reordered_interval(cfg: Config, dt: float, rng: np.random.Generator, orders) -> List[List[int]]:
     """A new order for every repetition: the next order is drawn among those that differ from the
     last one and keep every band at least min_gap_ms of silence after its previous burst."""
@@ -131,7 +145,15 @@ def build(cfg: Config, cond: Condition, level_db: Optional[float], seed: Sequenc
 
     Precursor sequences (Exp 2, e.g. SSSSA): one precursor per letter, S in sync, A at the
     interval's order (from `orders`, or drawn here as for frozen). SSSSS and AAAAA draw and render
-    exactly as sync and frozen with the same number of precursors."""
+    exactly as sync and frozen with the same number of precursors.
+
+    Shift contexts (Exp 2, shift1 .. shift4): `orders` gives one pattern per interval (0 in place,
+    -1 earlier, +1 later by dT), used for every precursor of the interval. Without it they are
+    drawn here from their own stream (SHIFT_TAG), so the noise is drawn exactly as in sync. The
+    noise moves with the gate, as in Exp 1's frozen orders: with one seed, co_sync_0 and
+    co_shiftK_dT are the same noise burst by burst, and a moved flanker's burst is its burst in
+    sync played dT earlier or later. (Christiansen & Oxenham 2014 instead cut every burst from one
+    noise that stayed aligned in time, so only their gates moved.)"""
     seed = tuple(int(s) for s in seed)
     asked = signal_interval
     rng = np.random.default_rng(list(seed))
@@ -148,6 +170,7 @@ def build(cfg: Config, cond: Condition, level_db: Optional[float], seed: Sequenc
     nb_ = len(cfg.bands_hz)
     n_pre = cfg.precursors(cond.arrangement)     # n_precursors; 0 for P0, the final burst alone
     seq = is_sequence(cond.arrangement)           # Exp 2: one letter per precursor
+    shift = is_shift(cond.arrangement)            # Exp 2: K flankers moved together
     if cond.arrangement in PATTERNS:              # drawn only for patterns: fixed arrangements
         pool = cfg.orders()                       # regenerate exactly as before
         if cond.arrangement == "frozen":
@@ -170,6 +193,12 @@ def build(cfg: Config, cond: Condition, level_db: Optional[float], seed: Sequenc
         else:
             slots = [[list(zero) for _ in cond.arrangement] for _ in range(n_intervals)]
         off = cfg.offsets_ms(cond.arrangement, cond.dt_ms)
+    elif shift:                                   # the interval's pattern in every precursor
+        if orders is None:                        # its own stream: the noise draws stay as in sync
+            orders = shift_orders(cfg, cond.arrangement, n_intervals,
+                                  np.random.default_rng(list(seed) + [SHIFT_TAG]))
+        slots = [[list(orders[iv])] * n_pre for iv in range(n_intervals)]
+        off = cfg.offsets_ms(cond.arrangement, cond.dt_ms)
     else:
         off = cfg.offsets_ms(cond.arrangement, cond.dt_ms)
         slots = [[list(ARRANGEMENTS[cond.arrangement])] * n_pre] * n_intervals
@@ -190,7 +219,7 @@ def build(cfg: Config, cond: Condition, level_db: Optional[float], seed: Sequenc
                signal_interval, n_intervals, seed, sr, n_samples, offsets_ms=list(off),
                tone_band=tone_band, tone_hz=tone_hz,
                slots=[[list(r) for r in reps] for reps in slots]
-               if cond.arrangement in PATTERNS or seq else [])
+               if cond.arrangement in PATTERNS or seq or shift else [])
     stem = np.zeros((nb_ + 1, n_samples)) if stems else None
     phases = rng.uniform(0, 2 * math.pi, size=n_intervals)
     for iv in range(n_intervals):
@@ -203,7 +232,7 @@ def build(cfg: Config, cond: Condition, level_db: Optional[float], seed: Sequenc
                     continue
                 if j == n_pre:
                     on = target
-                elif cond.arrangement in PATTERNS or seq:
+                elif cond.arrangement in PATTERNS or seq or shift:
                     on = t0 + j * cfg.noi_ms / 1000 + slots[iv][j][b] * cond.dt_ms / 1000
                 else:
                     on = t0 + j * cfg.noi_ms / 1000 + off[b] / 1000
